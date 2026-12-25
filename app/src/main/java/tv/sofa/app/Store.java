@@ -1,0 +1,125 @@
+package tv.sofa.app;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import tv.sofa.app.core.Favorites;
+import tv.sofa.app.core.ListUrl;
+import tv.sofa.app.core.Slot;
+
+/** Todo lo que la app recuerda entre sesiones. */
+public final class Store {
+    private final Context ctx;
+    private final SharedPreferences p;
+
+    public Store(Context ctx) {
+        this.ctx = ctx.getApplicationContext();
+        this.p = this.ctx.getSharedPreferences("sofa", Context.MODE_PRIVATE);
+        if (!p.contains("tpl_NORMAL"))
+            p.edit().putString("tpl_NORMAL", "https://pro.ffibo.xyz/get.php?username={USER}&password={PASS}&type=m3u_plus&output=ts")
+                    .putString("tpl_VPN", "https://apps.ffibo.xyz/get.php?username={USER}&password={PASS}&type=m3u_plus&output=ts")
+                    .apply();
+    }
+
+    // --- Listas: servidor (plantilla, editable por web) + usuario/contraseña (lo único que toca el usuario) ---
+    /** Plantilla del servidor, con {USER} y {PASS}; o una URL directa. */
+    public String template(Slot s) { return p.getString("tpl_" + s, ""); }
+    public void setTemplate(Slot s, String tpl) { p.edit().putString("tpl_" + s, tpl.trim()).apply(); }
+
+    /** Usuario y contraseña, los mismos para las dos listas. */
+    public String user() { return p.getString("user", ""); }
+    public String pass() { return p.getString("pass", ""); }
+    public void setCreds(String user, String pass) { p.edit().putString("user", user.trim()).putString("pass", pass).apply(); }
+
+    /** Dirección M3U final de la ranura, o vacío si aún faltan datos. */
+    public String listUrl(Slot s) { return ListUrl.fromTemplate(template(s), user(), pass()); }
+    public boolean hasList(Slot s) { return !listUrl(s).isEmpty(); }
+
+    public File cache(Slot s) { return new File(ctx.getFilesDir(), "list_" + s + ".m3u"); }
+
+    /** Caduca la copia en disco para forzar descarga la próxima vez. */
+    public void invalidateCache() { cache(Slot.NORMAL).delete(); cache(Slot.VPN).delete(); }
+
+    // --- Motor de VPN: interna (WireGuard) o abrir la app de Surfshark ---
+    public enum Engine { INTERNAL, SURFSHARK_APP }
+    public Engine engine() {
+        try { return Engine.valueOf(p.getString("engine", "INTERNAL")); }
+        catch (IllegalArgumentException e) { return Engine.INTERNAL; }
+    }
+    public void setEngine(Engine e) { p.edit().putString("engine", e.name()).apply(); }
+
+    // --- Modo de VPN ---
+    public Slot.Mode mode() {
+        try { return Slot.Mode.valueOf(p.getString("mode", "AUTO")); }
+        catch (IllegalArgumentException e) { return Slot.Mode.AUTO; }
+    }
+    public void setMode(Slot.Mode m) { p.edit().putString("mode", m.name()).apply(); }
+
+    // --- Archivos WireGuard de Surfshark (cifrados) ---
+    private File vpnDir() { File d = new File(ctx.getFilesDir(), "vpn"); d.mkdirs(); return d; }
+
+    public List<String> vpnCountries() {
+        List<String> out = new ArrayList<>();
+        File[] fs = vpnDir().listFiles();
+        if (fs != null) for (File f : fs) if (f.getName().endsWith(".enc")) out.add(f.getName().substring(0, f.getName().length() - 4));
+        java.util.Collections.sort(out);
+        return out;
+    }
+
+    /** Guarda un archivo .conf cifrado, con nombre legible (clave del mapa). */
+    public void putVpn(String label, String confText) throws Exception {
+        try (FileOutputStream o = new FileOutputStream(new File(vpnDir(), safe(label) + ".enc"))) {
+            o.write(Crypto.encrypt(confText));
+        }
+    }
+
+    public String vpnConf(String label) throws Exception {
+        File f = new File(vpnDir(), safe(label) + ".enc");
+        byte[] b = new byte[(int) f.length()];
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) { int n = 0, r; while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r; }
+        return Crypto.decrypt(b);
+    }
+
+    public void deleteVpn(String label) { new File(vpnDir(), safe(label) + ".enc").delete(); }
+
+    public String currentCountry() { return p.getString("country", ""); }
+    public void setCurrentCountry(String c) { p.edit().putString("country", c).apply(); }
+
+    private static String safe(String s) { return s.replaceAll("[^A-Za-z0-9 ._·-]", "_"); }
+
+    // --- Favoritos ---
+    public Favorites favorites() { return Favorites.fromJson(p.getString("favs", "[]")); }
+    public void saveFavorites(Favorites f) { p.edit().putString("favs", f.toJson()).apply(); }
+
+    // --- PIN de adultos ---
+    public boolean hasPin() { return p.contains("pin"); }
+    public String pinHash() { return p.getString("pin", ""); }
+    public void setPin(String hash) { p.edit().putString("pin", hash).apply(); }
+
+    // --- Reclasificación manual de categorías ---
+    public Map<String, Boolean> overrides(String kind) {
+        Map<String, Boolean> m = new LinkedHashMap<>();
+        try {
+            JSONObject o = new JSONObject(p.getString("ov_" + kind, "{}"));
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) { String k = it.next(); m.put(k, o.getBoolean(k)); }
+        } catch (JSONException ignored) {}
+        return m;
+    }
+    public void setOverride(String kind, String group, Boolean value) {
+        Map<String, Boolean> m = overrides(kind);
+        if (value == null) m.remove(group); else m.put(group, value);
+        JSONObject o = new JSONObject();
+        try { for (Map.Entry<String, Boolean> e : m.entrySet()) o.put(e.getKey(), e.getValue()); } catch (JSONException ignored) {}
+        p.edit().putString("ov_" + kind, o.toString()).apply();
+    }
+}

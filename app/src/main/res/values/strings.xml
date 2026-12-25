@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Sofá TV</string>
+    <string name="live">TV en directo</string>
+    <string name="sports">Deportes</string>
+    <string name="movies">Películas</string>
+    <string name="series">Series</string>
+    <string name="favorites">Favoritos</string>
+    <string name="search">Buscar</string>
+    <string name="adult">Adultos</string>
+    <string name="settings">Ajustes</string>
+    <string name="vpn_on">VPN activada</string>
+    <string name="vpn_off">VPN apagada</string>
+    <string name="vpn_connecting">Conectando VPN…</string>
+    <string name="setup_hint">Abre esta dirección en el móvil o escanea el código:</string>
+    <string name="no_lists">Aún no hay ninguna lista. Entra en Ajustes para configurarla desde el móvil.</string>
+    <string name="pin_enter">Introduce el PIN de adultos</string>
+    <string name="pin_wrong">PIN incorrecto</string>
+    <string name="pin_set">Crea un PIN de 4 dígitos para Adultos</string>
+    <string name="loading">Cargando…</string>
+</resources>

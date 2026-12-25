@@ -1,0 +1,193 @@
+package tv.sofa.app.core;
+
+import static org.junit.Assert.*;
+
+import org.json.JSONObject;
+import org.junit.Test;
+
+import java.io.InputStream;
+import java.io.StringReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Scanner;
+
+public class CoreTest {
+    static final String LIST = "\uFEFF#EXTM3U\n"
+            + "#EXTINF:-1 tvg-id=\"la1.es\" tvg-logo=\"http://l/1.png\" group-title=\"Generalistas\",ES: La 1 HD\nhttp://s/live/u/p/1.ts\n"
+            + "#EXTINF:-1 group-title=\"Cine, estreno\",Uno, dos y tres\nhttp://s/movie/u/p/2.mkv\n"
+            + "#EXTINF:-1 group-title=\"Drama\",Faro Norte S01 E01\nhttp://s/series/u/p/3.mkv\n"
+            + "#EXTINF:-1 group-title=\"Drama\",Faro Norte S01 E02\nhttp://s/series/u/p/4.mkv\n"
+            + "#EXTINF:-1 group-title=\"Deportes\",DAZN LaLiga\nhttp://s/live/u/p/7.ts\n"
+            + "#EXTINF:-1 group-title=\"Documentales\",Movistar Deportes\nhttp://s/live/u/p/8.ts\n"
+            + "#EXTINF:-1 group-title=\"XXX +18\",Canal Noche\nhttp://s/live/u/p/5.ts\n"
+            + "#EXTINF:-1,Sin grupo\n#EXTGRP:Otros\nhttp://s/6.m3u8\n";
+    static final Map<String, Boolean> NONE = Collections.emptyMap();
+
+    static Catalog cat(String m3u, Map<String, Boolean> o) throws Exception { return new Catalog(M3uParser.parse(new StringReader(m3u)), o); }
+
+    @Test public void sortsByContent() throws Exception {
+        Catalog c = cat(LIST, NONE);
+        assertEquals(8, c.raw.size());
+        assertEquals("[Generalistas, Otros]", c.part(Catalog.Part.LIVE).keySet().toString());
+        assertEquals("Uno, dos y tres", c.part(Catalog.Part.MOVIES).get("Cine, estreno").get(0).name);
+        List<Item> drama = c.part(Catalog.Part.SERIES).get("Drama");
+        assertEquals(1, drama.size());
+        assertEquals("Faro Norte", drama.get(0).name);
+        assertEquals(2, drama.get(0).episodes.size());
+        assertEquals("[XXX +18]", c.part(Catalog.Part.ADULT).keySet().toString());
+    }
+
+    @Test public void sportsIsItsOwnSection() throws Exception {
+        Catalog c = cat(LIST, NONE);
+        // «DAZN LaLiga» (categoria Deportes) y «Movistar Deportes» (por nombre) van a Deportes, no a TV directo
+        java.util.List<String> sport = new java.util.ArrayList<>();
+        for (java.util.List<Item> l : c.part(Catalog.Part.SPORTS).values()) for (Item i : l) sport.add(i.name);
+        assertTrue(sport.contains("DAZN LaLiga"));
+        assertTrue(sport.contains("Movistar Deportes"));
+        assertFalse(c.part(Catalog.Part.LIVE).containsKey("Deportes"));
+        assertEquals(1, c.search("dazn", 10).size());   // deportes si sale en el buscador
+        assertTrue(SportsFilter.matches("ES | Movistar LaLiga TV"));
+        assertFalse(SportsFilter.matches("Cine Accion"));
+    }
+
+    @Test public void adultIsHiddenFromSearchAndCanBeChangedByHand() throws Exception {
+        assertTrue(cat(LIST, NONE).search("noche", 10).isEmpty());
+        assertEquals(1, cat(LIST, NONE).search("tres UNO", 10).size());
+        Map<String, Boolean> o = new HashMap<>();
+        o.put("XXX +18", false);
+        o.put("Otros", true);
+        Catalog c = cat(LIST, o);
+        assertEquals("[Otros]", c.part(Catalog.Part.ADULT).keySet().toString());
+        assertEquals(1, c.search("noche", 10).size());
+    }
+
+    @Test public void adultNames() {
+        for (String s : new String[]{"XXX", "Adultos", "For Adults", "+18", "ES | ADULT", "Erótico"}) assertTrue(s, AdultFilter.group(s));
+        for (String s : new String[]{"Adult Swim", "Deportes", "Infantil", "Canal 18", "Cine 2018"}) assertFalse(s, AdultFilter.group(s));
+        assertFalse(AdultFilter.name("xXx: Reactivated"));
+    }
+
+    @Test public void matchesChannelsAcrossLists() throws Exception {
+        Catalog other = cat("#EXTM3U\n#EXTINF:-1 group-title=\"TDT\",La 1 FHD\nhttp://o/1\n"
+                + "#EXTINF:-1 group-title=\"TDT\",La 2 FHD\nhttp://o/2\n#EXTINF:-1 tvg-id=\"A3.es\" group-title=\"TDT\",A3\nhttp://o/3\n", NONE);
+        assertEquals("http://o/1", other.find("ES: La 1 HD", "", Item.Kind.LIVE).url);
+        assertEquals("http://o/2", other.find("la 2", "", Item.Kind.LIVE).url);
+        assertEquals("http://o/3", other.find("Antena 3", "a3.es", Item.Kind.LIVE).url);
+        assertNull(other.find("La 3", "", Item.Kind.LIVE));
+        assertNull(other.find("La 1", "", Item.Kind.MOVIE));
+        assertNotEquals(Text.key("Canal+"), Text.key("Canal"));
+        assertEquals("4k", Text.key("4K"));
+    }
+
+    @Test public void favoritesSurviveSaving() throws Exception {
+        Catalog c = cat(LIST, NONE);
+        Favorites f = new Favorites();
+        Item la1 = c.part(Catalog.Part.LIVE).get("Generalistas").get(0);
+        f.add(f.folder("Diario"), la1);
+        f.add(f.folder("diario "), la1);
+        f.folder("Deportes");
+        Favorites.move(f.folders, f.folders.get(1), -1);
+        Favorites g = Favorites.fromJson(f.toJson());
+        assertEquals("Deportes", g.folders.get(0).name);
+        assertEquals(1, g.folders.get(1).favs.size());
+        assertEquals("la1.es", g.folders.get(1).favs.get(0).tvgId);
+        assertTrue(Favorites.fromJson("roto").folders.isEmpty());
+    }
+
+    @Test public void pin() {
+        String h = Pin.hash("0420");
+        assertTrue(Pin.check("0420", h));
+        assertFalse(Pin.check("0421", h));
+        assertFalse(h.contains("0420"));
+        assertNotEquals(h, Pin.hash("0420"));
+    }
+
+    @Test public void slots() {
+        assertEquals(Slot.VPN, Slot.choose(Slot.Mode.AUTO, true, true, true));
+        assertEquals(Slot.NORMAL, Slot.choose(Slot.Mode.AUTO, false, true, true));
+        assertEquals(Slot.NORMAL, Slot.choose(Slot.Mode.AUTO, true, true, false));
+        assertNull(Slot.choose(Slot.Mode.AUTO, false, false, true));
+        assertFalse(Slot.mayUse(Slot.VPN, Slot.Mode.AUTO, false));
+        assertTrue(Slot.mayUse(Slot.VPN, Slot.Mode.VPN, false));
+    }
+
+    static final String CONF = "[Interface]\r\nAddress = 10.14.0.2/16\r\nPrivateKey = " + "A".repeat(43) + "=\r\nDNS = 162.252.172.57\r\n\r\n"
+            + "[Peer]\r\nPublicKey = " + "B".repeat(43) + "=\r\nAllowedIPs = 0.0.0.0/0\r\nEndpoint = es-mad.prod.surfshark.com:51820\r\n";
+
+    @Test public void wireguard() {
+        assertNull(WgConf.problem(CONF));
+        assertNotNull(WgConf.problem(CONF.replaceAll("PrivateKey = \\S+", "PrivateKey = <insert_your_private_key_here>")));
+        assertNotNull(WgConf.problem("hola"));
+        String c = WgConf.onlyFor(CONF.replace("DNS", "ExcludedApplications = x\r\nDNS"), "tv.sofa.app");
+        assertTrue(c.startsWith("[Interface]\nIncludedApplications = tv.sofa.app\n"));
+        assertFalse(c.contains("Excluded"));
+        assertEquals("España · MAD", WgConf.label("es-mad.prod.surfshark.com.conf"));
+        assertEquals("Reino Unido · LON", WgConf.label("uk-lon.prod.surfshark.com.conf"));
+        assertEquals("casa", WgConf.label("casa.conf"));
+    }
+
+    @Test public void template() {
+        String pro = "https://pro.ffibo.xyz/get.php?username={USER}&password={PASS}&type=m3u_plus&output=ts";
+        String apps = "https://apps.ffibo.xyz/get.php?username={USER}&password={PASS}&type=m3u_plus&output=ts";
+        // Las mismas credenciales valen para las dos listas, solo cambia el servidor
+        assertEquals("https://pro.ffibo.xyz/get.php?username=u+1&password=p%2Fa&type=m3u_plus&output=ts",
+                ListUrl.fromTemplate(pro, "u 1", "p/a"));
+        assertTrue(ListUrl.fromTemplate(apps, "u 1", "p/a").startsWith("https://apps.ffibo.xyz/"));
+        assertEquals("", ListUrl.fromTemplate(pro, "", "x"));   // sin usuario, no hay lista
+        assertEquals("", ListUrl.fromTemplate(pro, "u", ""));   // sin contraseña, no hay lista
+        assertEquals("http://directo/lista.m3u", ListUrl.fromTemplate("http://directo/lista.m3u", "", ""));
+    }
+
+    @Test public void login() {
+        assertEquals("http://s:8080/get.php?username=a&password=b%26c&type=m3u_plus&output=ts", ListUrl.fromLogin("s:8080/", "a", "b&c"));
+    }
+
+    @Test public void xtream() {
+        assertEquals("12345", Xtream.streamId("http://s:8080/movie/u/p/12345.mkv"));
+        assertEquals("678", Xtream.streamId("http://s/series/u/p/678.mp4?x=1"));
+        assertTrue(Xtream.isXtream("http://s/movie/u/p/1.mkv"));
+        assertFalse(Xtream.isXtream("http://s/live/u/p/1.ts"));
+        assertEquals("http://s:8080/player_api.php?username=u&password=p%2F1&action=get_vod_info&vod_id=12345",
+                Xtream.api("http://s:8080/movie/u/p%2F1/12345.mkv", "u", "p/1", "get_vod_info", "vod_id", "12345"));
+
+        Xtream.Info vod = Xtream.parseVodInfo("{\"info\":{\"plot\":\"Trama\",\"cast\":\"Actriz\",\"rating\":\"7.8\",\"movie_image\":\"http://img/p.jpg\",\"genre\":\"Acción\"}}");
+        assertEquals("Trama", vod.plot);
+        assertEquals("7.8", vod.rating);
+        assertEquals("http://img/p.jpg", vod.poster);
+
+        java.util.List<Xtream.Episode> eps = new java.util.ArrayList<>();
+        Xtream.Info se = Xtream.parseSeriesInfo("{\"info\":{\"plot\":\"Serie\",\"cover\":\"http://c.jpg\"},\"episodes\":{\"1\":[{\"id\":\"9001\",\"title\":\"Piloto\",\"episode_num\":1}]}}", eps);
+        assertEquals("Serie", se.plot);
+        assertEquals(1, eps.size());
+        assertEquals("9001", eps.get(0).id);
+        assertEquals("http://s/series/u/p/9001.mkv", Xtream.seriesEpisodeUrl("http://s/series/u/p/1.mkv", "u", "p", "9001", ""));
+        assertEquals("", Xtream.parseVodInfo("basura").plot);
+    }
+
+    @Test public void phoneSetup() throws Exception {
+        final JSONObject[] got = new JSONObject[1];
+        SetupServer s = new SetupServer("<p>hola</p>", new SetupServer.Handler() {
+            @Override public JSONObject state() throws Exception { return new JSONObject().put("normal", true); }
+            @Override public void save(JSONObject d) { got[0] = d; if (d.has("mal")) throw new IllegalArgumentException("Está mal"); }
+        });
+        String base = "http://127.0.0.1" + s.path();
+        assertEquals("<p>hola</p>", http(base, null));
+        assertTrue(new JSONObject(http(base + "/state", null)).getBoolean("normal"));
+        assertTrue(new JSONObject(http(base + "/save", "{\"n\":\"ñ\"}")).getBoolean("ok"));
+        assertEquals("ñ", got[0].getString("n"));
+        assertEquals("Está mal", new JSONObject(http(base + "/save", "{\"mal\":1}")).getString("error"));
+        HttpURLConnection bad = (HttpURLConnection) new URL(base.substring(0, base.lastIndexOf('/')) + "/otro").openConnection();
+        assertEquals(404, bad.getResponseCode());
+        s.close();
+    }
+
+    static String http(String url, String body) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        if (body != null) { c.setDoOutput(true); c.getOutputStream().write(body.getBytes("UTF-8")); }
+        try (InputStream in = c.getInputStream(); Scanner sc = new Scanner(in, "UTF-8").useDelimiter("\\A")) { return sc.hasNext() ? sc.next() : ""; }
+    }
+}

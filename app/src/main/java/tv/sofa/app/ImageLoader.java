@@ -1,0 +1,56 @@
+package tv.sofa.app;
+
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.LruCache;
+import android.widget.ImageView;
+
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/** Logos de canales: caché en memoria y descarga en segundo plano. Sin dependencias extra. */
+final class ImageLoader {
+    private static final LruCache<String, Bitmap> CACHE = new LruCache<>(4 * 1024 * 1024) {
+        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+    };
+    private static final ExecutorService IO = Executors.newFixedThreadPool(3);
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+
+    private ImageLoader() {}
+
+    static void into(ImageView v, String url) {
+        v.setTag(url);
+        if (url == null || url.isEmpty()) { v.setImageDrawable(null); return; }
+        Bitmap hit = CACHE.get(url);
+        if (hit != null) { v.setImageBitmap(hit); return; }
+        v.setImageDrawable(null);
+        IO.execute(() -> {
+            Bitmap bmp = fetch(url);
+            if (bmp == null) return;
+            CACHE.put(url, bmp);
+            MAIN.post(() -> { if (url.equals(v.getTag())) v.setImageBitmap(bmp); });
+        });
+    }
+
+    private static Bitmap fetch(String url) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000); c.setReadTimeout(8000);
+            c.setRequestProperty("User-Agent", "VLC/3.0 LibVLC/3.0");
+            if (c.getResponseCode() != 200) return null;
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = 1;
+            try (InputStream in = c.getInputStream()) { return BitmapFactory.decodeStream(in, null, o); }
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+}

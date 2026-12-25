@@ -1,0 +1,288 @@
+package tv.sofa.app;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+import tv.sofa.app.core.Catalog;
+import tv.sofa.app.core.Item;
+import tv.sofa.app.core.Slot;
+
+/** Pantalla principal: VPN arriba, secciones a la izquierda, categorías y contenido. */
+public final class HomeActivity extends Activity {
+    private App app;
+    private TextView vpnBtn, listTag, status;
+    private Button settingsBtn;
+    private RecyclerView sectionsView, groupsView, gridView;
+    private final List<Catalog.Part> SECTIONS = new ArrayList<>();
+    private final List<String> SECTION_LABELS = new ArrayList<>();
+    private List<String> groupNames = new ArrayList<>();
+    private Catalog.Part section;
+    private boolean adultUnlocked;
+    private static final int VPN_REQUEST = 1;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        app = App.get(this);
+        buildUi();
+        app.vpn.setListener((active, connecting) -> {
+            refreshVpnButton(active, connecting);
+            if (!connecting) chooseListForVpn(active);
+        });
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        boolean vpn = app.vpn.anyVpnActive();
+        refreshVpnButton(vpn, false);
+        if (app.repo.current() == null) chooseListForVpn(vpn);
+        else { reloadSections(); }
+    }
+
+    // ---------- Interfaz ----------
+    private void buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(0xFF0E131C);
+
+        // Barra superior
+        LinearLayout top = new LinearLayout(this);
+        top.setPadding(40, 24, 40, 16);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView logo = new TextView(this);
+        logo.setText("Sofá TV"); logo.setTextColor(0xFFFFB545); logo.setTextSize(24);
+        logo.setTypeface(null, android.graphics.Typeface.BOLD);
+        LinearLayout.LayoutParams grow = new LinearLayout.LayoutParams(0, -2, 1f);
+        listTag = new TextView(this); listTag.setTextColor(0xFFAAB4C5); listTag.setTextSize(15);
+        listTag.setPadding(24, 0, 0, 0);
+        vpnBtn = chip("VPN");
+        vpnBtn.setOnClickListener(v -> toggleVpn());
+        settingsBtn = new Button(this);
+        settingsBtn.setText("☰ Ajustes"); settingsBtn.setAllCaps(false);
+        settingsBtn.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
+        top.addView(logo); top.addView(listTag, grow); top.addView(vpnBtn);
+        TextView gap = new TextView(this); gap.setWidth(20); top.addView(gap);
+        top.addView(settingsBtn);
+        root.addView(top);
+
+        // Cuerpo en tres columnas
+        LinearLayout body = new LinearLayout(this);
+        body.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
+        sectionsView = column(body, 260, 0xFF0A0E15);
+        groupsView = column(body, 360, 0xFF11161F);
+        gridView = new RecyclerView(this);
+        gridView.setLayoutManager(new GridLayoutManager(this, 4));
+        gridView.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1f));
+        gridView.setPadding(20, 20, 20, 20);
+        body.addView(gridView);
+        root.addView(body);
+
+        status = new TextView(this);
+        status.setTextColor(0xFFAAB4C5); status.setTextSize(16);
+        status.setPadding(40, 0, 40, 20); status.setVisibility(View.GONE);
+        root.addView(status);
+        setContentView(root);
+
+        sectionsView.setLayoutManager(new LinearLayoutManager(this));
+        groupsView.setLayoutManager(new LinearLayoutManager(this));
+    }
+
+    private RecyclerView column(LinearLayout parent, int width, int bg) {
+        RecyclerView rv = new RecyclerView(this);
+        rv.setBackgroundColor(bg);
+        rv.setLayoutParams(new LinearLayout.LayoutParams(width, -1));
+        parent.addView(rv);
+        return rv;
+    }
+
+    private TextView chip(String text) {
+        TextView t = new TextView(this);
+        t.setText(text); t.setTextColor(0xFFEEF1F6); t.setTextSize(16);
+        t.setPadding(28, 14, 28, 14);
+        t.setBackgroundColor(0xFF1B2231);
+        t.setFocusable(true); t.setFocusableInTouchMode(true);
+        t.setOnFocusChangeListener((v, has) -> v.setBackgroundColor(has ? 0xFFFFB545 : 0xFF1B2231));
+        return t;
+    }
+
+    // ---------- VPN ----------
+    private void toggleVpn() {
+        if (app.store.engine() == Store.Engine.SURFSHARK_APP) {
+            SurfsharkApp.open(this);
+            Toast.makeText(this, "Conecta en Surfshark y vuelve aquí", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (app.vpn.isOurVpnUp()) { app.vpn.disconnect(); return; }
+        List<String> countries = app.store.vpnCountries();
+        if (countries.isEmpty()) {
+            Toast.makeText(this, "Añade un país de Surfshark en Ajustes", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent prep = app.vpn.prepare();
+        if (prep != null) { startActivityForResult(prep, VPN_REQUEST); return; }
+        String country = app.store.currentCountry();
+        if (country.isEmpty() || !countries.contains(country)) country = countries.get(0);
+        app.vpn.connect(country);
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == VPN_REQUEST && res == RESULT_OK) toggleVpn();
+    }
+
+    private void refreshVpnButton(boolean active, boolean connecting) {
+        vpnBtn.setText(connecting ? "VPN…" : active ? "VPN ●" : "VPN ○");
+        vpnBtn.setTextColor(active ? 0xFF7FD6A4 : 0xFFEEF1F6);
+    }
+
+    /** Elige y carga la lista según la VPN; la lista «con VPN» nunca se usa sin VPN en modo automático. */
+    private void chooseListForVpn(boolean vpnActive) {
+        Slot slot = Slot.choose(app.store.mode(), vpnActive,
+                app.store.hasList(Slot.NORMAL), app.store.hasList(Slot.VPN));
+        if (slot == null) { showStatus(getString(R.string.no_lists)); return; }
+        if (slot == app.repo.currentSlot() && app.repo.current() != null) { reloadSections(); return; }
+        showStatus(getString(R.string.loading));
+        app.repo.load(slot, false, (cat, err) -> {
+            if (cat == null) { showStatus(err); return; }
+            listTag.setText(slot == Slot.VPN ? "Lista con VPN" : "Lista principal");
+            reloadSections();
+        });
+    }
+
+    // ---------- Contenido ----------
+    private void reloadSections() {
+        Catalog c = app.repo.current();
+        if (c == null) return;
+        status.setVisibility(View.GONE);
+        SECTIONS.clear(); SECTION_LABELS.clear();
+        addSection(c, Catalog.Part.LIVE, getString(R.string.live));
+        addSection(c, Catalog.Part.SPORTS, getString(R.string.sports));
+        addSection(c, Catalog.Part.MOVIES, getString(R.string.movies));
+        addSection(c, Catalog.Part.SERIES, getString(R.string.series));
+        SECTIONS.add(null); SECTION_LABELS.add(getString(R.string.favorites));
+        SECTIONS.add(null); SECTION_LABELS.add(getString(R.string.search));
+        if (!c.part(Catalog.Part.ADULT).isEmpty()) { SECTIONS.add(Catalog.Part.ADULT); SECTION_LABELS.add(getString(R.string.adult)); }
+
+        Rail rail = new Rail(SECTION_LABELS, false, this::onSection);
+        sectionsView.setAdapter(rail);
+        int start = 0;
+        for (int i = 0; i < SECTIONS.size(); i++) if (SECTIONS.get(i) != null) { start = i; break; }
+        rail.setSelected(start);
+        onSection(start);
+    }
+
+    private void addSection(Catalog c, Catalog.Part part, String label) {
+        if (!c.part(part).isEmpty()) { SECTIONS.add(part); SECTION_LABELS.add(label); }
+    }
+
+    private void onSection(int index) {
+        String label = SECTION_LABELS.get(index);
+        if (label.equals(getString(R.string.search))) { startActivity(new Intent(this, SearchActivity.class)); return; }
+        if (label.equals(getString(R.string.favorites))) { showFavorites(); return; }
+        Catalog.Part part = SECTIONS.get(index);
+        if (part == Catalog.Part.ADULT && !adultUnlocked) {
+            PinDialog.unlock(this, app.store, () -> { adultUnlocked = true; openPart(part); });
+            return;
+        }
+        openPart(part);
+    }
+
+    private void openPart(Catalog.Part part) {
+        section = part;
+        Map<String, List<Item>> groups = app.repo.current().part(part);
+        groupNames = new ArrayList<>(groups.keySet());
+        Rail rail = new Rail(groupNames, true, this::showGroup);
+        groupsView.setAdapter(rail);
+        if (!groupNames.isEmpty()) { rail.setSelected(0); showGroup(0); }
+        else gridView.setAdapter(null);
+    }
+
+    private void showGroup(int index) {
+        List<Item> items = app.repo.current().part(section).get(groupNames.get(index));
+        gridView.setAdapter(new Cards(items, this::play).onLong(this::addToFavorites));
+    }
+
+    private void addToFavorites(Item it) {
+        if (it.url.isEmpty() && it.episodes == null) return;
+        final tv.sofa.app.core.Favorites favs = app.store.favorites();
+        final List<String> names = new ArrayList<>();
+        for (tv.sofa.app.core.Favorites.Folder f : favs.folders) names.add(f.name);
+        names.add("+ Nueva carpeta");
+        new android.app.AlertDialog.Builder(this).setTitle("Guardar «" + it.name + "» en")
+                .setItems(names.toArray(new String[0]), (d, w) -> {
+                    if (w == names.size() - 1) { newFolderAndAdd(favs, it); return; }
+                    favs.add(favs.folder(names.get(w)), it); app.store.saveFavorites(favs);
+                    Toast.makeText(this, "Guardado en " + names.get(w), Toast.LENGTH_SHORT).show();
+                }).show();
+    }
+
+    private void newFolderAndAdd(tv.sofa.app.core.Favorites favs, Item it) {
+        final android.widget.EditText in = new android.widget.EditText(this);
+        in.setHint("Nombre de la carpeta");
+        new android.app.AlertDialog.Builder(this).setTitle("Nueva carpeta").setView(in)
+                .setPositiveButton("Crear", (d, w) -> {
+                    String name = in.getText().toString().trim();
+                    if (name.isEmpty()) return;
+                    favs.add(favs.folder(name), it); app.store.saveFavorites(favs);
+                    Toast.makeText(this, "Guardado en " + name, Toast.LENGTH_SHORT).show();
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void showFavorites() {
+        section = null;
+        tv.sofa.app.core.Favorites favs = app.store.favorites();
+        groupNames = new ArrayList<>();
+        for (tv.sofa.app.core.Favorites.Folder f : favs.folders) groupNames.add(f.name);
+        if (groupNames.isEmpty()) { groupsView.setAdapter(null); gridView.setAdapter(null); showStatus("Aún no has guardado favoritos. Mantén pulsado OK sobre un canal para añadirlo."); return; }
+        status.setVisibility(View.GONE);
+        final List<tv.sofa.app.core.Favorites.Folder> folders = favs.folders;
+        Rail rail = new Rail(groupNames, true, i -> showFavFolder(folders.get(i)));
+        groupsView.setAdapter(rail);
+        rail.setSelected(0); showFavFolder(folders.get(0));
+    }
+
+    /** Resuelve cada favorito contra la lista en uso para poder reproducirlo. */
+    private void showFavFolder(tv.sofa.app.core.Favorites.Folder folder) {
+        Catalog c = app.repo.current();
+        List<Item> items = new ArrayList<>();
+        for (tv.sofa.app.core.Favorites.Fav f : folder.favs) {
+            Item it = c == null ? null : c.find(f.name, f.tvgId, f.kind);
+            items.add(it != null ? it : new Item(f.name + "  (no está en esta lista)", f.logo, "", "", f.tvgId, f.kind));
+        }
+        gridView.setAdapter(new Cards(items, this::play));
+    }
+
+    private void play(Item it) {
+        if (it.url.isEmpty() && it.episodes == null) {
+            Toast.makeText(this, "Este contenido no está en la lista activa", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (it.kind == Item.Kind.MOVIE || it.kind == Item.Kind.SERIES) {
+            startActivity(new Intent(this, DetailActivity.class)
+                    .putExtra(DetailActivity.URL, it.url).putExtra(DetailActivity.TITLE, it.name)
+                    .putExtra(DetailActivity.LOGO, it.logo).putExtra(DetailActivity.KIND, it.kind.name()));
+            return;
+        }
+        startActivity(new Intent(this, PlayerActivity.class)
+                .putExtra(PlayerActivity.URL, it.url).putExtra(PlayerActivity.TITLE, it.name));
+    }
+
+    private void showStatus(String msg) {
+        status.setText(msg); status.setVisibility(View.VISIBLE);
+        sectionsView.setAdapter(null); groupsView.setAdapter(null); gridView.setAdapter(null);
+    }
+}

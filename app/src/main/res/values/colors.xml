@@ -1,0 +1,10 @@
+<resources>
+    <color name="bg">#0E131C</color>
+    <color name="bg_rail">#0A0E15</color>
+    <color name="card">#1B2231</color>
+    <color name="card_focus">#FFB545</color>
+    <color name="text">#EEF1F6</color>
+    <color name="text_dim">#AAB4C5</color>
+    <color name="accent">#FFB545</color>
+    <color name="ok">#7FD6A4</color>
+</resources>
