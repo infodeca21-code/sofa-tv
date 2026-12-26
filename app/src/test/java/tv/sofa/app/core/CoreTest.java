@@ -168,6 +168,41 @@ public class CoreTest {
         assertEquals("", Xtream.parseVodInfo("basura").plot);
     }
 
+    @Test public void xtreamApi() {
+        assertTrue(XtreamApi.looksXtream("https://pro.ffibo.xyz/get.php?username=a&password=b&type=m3u_plus"));
+        assertFalse(XtreamApi.looksXtream("http://host/lista.m3u"));
+        assertEquals("https://pro.ffibo.xyz", XtreamApi.base("https://pro.ffibo.xyz/get.php?username=a&password=b"));
+        assertEquals("https://pro.ffibo.xyz/player_api.php?username=a+b&password=p%2Fq&action=get_live_streams",
+                XtreamApi.action("https://pro.ffibo.xyz", "a b", "p/q", "get_live_streams"));
+
+        java.util.Map<String,String> cats = XtreamApi.categories("[{\"category_id\":\"1\",\"category_name\":\"Deportes\"}]");
+        assertEquals("Deportes", cats.get("1"));
+
+        java.util.List<Item> live = XtreamApi.live(
+                "[{\"stream_id\":\"501\",\"name\":\"DAZN 1\",\"category_id\":\"1\",\"stream_icon\":\"http://i/d.png\",\"epg_channel_id\":\"dazn1\"}]",
+                cats, "https://pro.ffibo.xyz", "u", "p");
+        assertEquals(1, live.size());
+        assertEquals("https://pro.ffibo.xyz/live/u/p/501.ts", live.get(0).url);
+        assertEquals("Deportes", live.get(0).group);
+        assertEquals("dazn1", live.get(0).tvgId);
+
+        java.util.List<Item> vod = XtreamApi.movies(
+                "[{\"stream_id\":\"88\",\"name\":\"Peli\",\"category_id\":\"9\",\"container_extension\":\"mkv\"}]",
+                cats, "https://pro.ffibo.xyz", "u", "p");
+        assertEquals("https://pro.ffibo.xyz/movie/u/p/88.mkv", vod.get(0).url);
+        assertEquals(Item.Kind.MOVIE, vod.get(0).kind);
+
+        java.util.List<Item> se = XtreamApi.series("[{\"series_id\":\"7\",\"name\":\"Serie\",\"category_id\":\"1\",\"cover\":\"http://c.jpg\"}]", cats);
+        assertEquals("series:7", se.get(0).url);
+        assertNotNull(se.get(0).episodes);
+
+        java.util.List<Item> eps = XtreamApi.episodes(
+                "{\"episodes\":{\"1\":[{\"id\":\"9001\",\"title\":\"Piloto\",\"container_extension\":\"mp4\",\"episode_num\":1}]}}",
+                "https://pro.ffibo.xyz", "u", "p");
+        assertEquals(1, eps.size());
+        assertEquals("https://pro.ffibo.xyz/series/u/p/9001.mp4", eps.get(0).url);
+    }
+
     @Test public void phoneSetup() throws Exception {
         final JSONObject[] got = new JSONObject[1];
         SetupServer s = new SetupServer("<p>hola</p>", new SetupServer.Handler() {

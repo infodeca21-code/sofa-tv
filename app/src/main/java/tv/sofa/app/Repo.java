@@ -15,10 +15,13 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import java.util.ArrayList;
+import java.util.Map;
 import tv.sofa.app.core.Catalog;
 import tv.sofa.app.core.Item;
 import tv.sofa.app.core.M3uParser;
 import tv.sofa.app.core.Slot;
+import tv.sofa.app.core.XtreamApi;
 
 /** Descarga, guarda y ordena las listas. Mantiene el catálogo de la ranura en uso. */
 public final class Repo {
@@ -41,14 +44,9 @@ public final class Repo {
     public void load(Slot slot, boolean forceRefresh, Callback cb) {
         io.execute(() -> {
             try {
-                File cache = store.cache(slot);
-                boolean stale = !cache.exists() || cache.length() == 0
-                        || System.currentTimeMillis() - cache.lastModified() > TTL_MS;
-                if (forceRefresh || stale) download(store.listUrl(slot), cache);
-                List<Item> items;
-                try (BufferedReader r = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(cache), StandardCharsets.UTF_8), 1 << 16)) {
-                    items = M3uParser.parse(r);
-                }
+                String url = store.listUrl(slot);
+                if (url.isEmpty()) throw new IllegalStateException("sin_lista");
+                List<Item> items = XtreamApi.looksXtream(url) ? fromApi(url) : fromM3u(slot, url, forceRefresh);
                 Catalog c = new Catalog(items, store.overrides("adult"), store.overrides("sports"));
                 current = c; currentSlot = slot;
                 main.post(() -> cb.done(c, null));
@@ -63,6 +61,33 @@ public final class Repo {
         final Slot slot = currentSlot;
         if (slot == null) { cb.done(null, null); return; }
         load(slot, false, cb);
+    }
+
+    /** Monta la lista con la API de Xtream (player_api.php), que es lo que acepta el panel. */
+    private List<Item> fromApi(String url) throws Exception {
+        String base = XtreamApi.base(url), u = store.user(), p = store.pass();
+        List<Item> items = new ArrayList<>();
+        Map<String, String> liveCats = XtreamApi.categories(Http.get(XtreamApi.action(base, u, p, "get_live_categories")));
+        items.addAll(XtreamApi.live(Http.get(XtreamApi.action(base, u, p, "get_live_streams")), liveCats, base, u, p));
+        try {
+            Map<String, String> vodCats = XtreamApi.categories(Http.get(XtreamApi.action(base, u, p, "get_vod_categories")));
+            items.addAll(XtreamApi.movies(Http.get(XtreamApi.action(base, u, p, "get_vod_streams")), vodCats, base, u, p));
+        } catch (Exception ignore) {}
+        try {
+            Map<String, String> serCats = XtreamApi.categories(Http.get(XtreamApi.action(base, u, p, "get_series_categories")));
+            items.addAll(XtreamApi.series(Http.get(XtreamApi.action(base, u, p, "get_series")), serCats));
+        } catch (Exception ignore) {}
+        return items;
+    }
+
+    private List<Item> fromM3u(Slot slot, String url, boolean forceRefresh) throws Exception {
+        File cache = store.cache(slot);
+        boolean stale = !cache.exists() || cache.length() == 0
+                || System.currentTimeMillis() - cache.lastModified() > TTL_MS;
+        if (forceRefresh || stale) download(url, cache);
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new java.io.FileInputStream(cache), StandardCharsets.UTF_8), 1 << 16)) {
+            return M3uParser.parse(r);
+        }
     }
 
     private void download(String url, File dest) throws Exception {
@@ -84,7 +109,7 @@ public final class Repo {
     private static String friendly(Exception e) {
         String m = e.getMessage() == null ? "" : e.getMessage();
         if (m.equals("sin_lista")) return "Esta lista aún no está configurada.";
-        if (m.startsWith("http_")) return "El proveedor respondió con un error (" + m.substring(5) + "). Revisa la dirección o los datos de acceso.";
+        if (m.startsWith("http_")) return "El proveedor respondió con un error (" + m.substring(5) + "). Revisa usuario/contraseña, o que la cuenta no esté abierta en otro sitio.";
         return "No se ha podido descargar la lista. Comprueba la conexión.";
     }
 }

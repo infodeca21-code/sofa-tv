@@ -20,6 +20,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import tv.sofa.app.core.Item;
+import tv.sofa.app.core.XtreamApi;
 import tv.sofa.app.core.Xtream;
 
 /** Ficha de una película o serie: carátula, sinopsis, reparto, valoración y reproducción. */
@@ -78,15 +79,15 @@ public final class DetailActivity extends Activity {
         root.addView(head);
 
         if (kind == Item.Kind.SERIES) {
-            RecyclerView grid = new RecyclerView(this);
+            final RecyclerView grid = new RecyclerView(this);
             grid.setLayoutManager(new GridLayoutManager(this, 4));
             grid.setPadding(0, 30, 0, 0);
-            java.util.List<Item> episodes = getEpisodes(title);
-            if (episodes != null && !episodes.isEmpty()) {
-                grid.setAdapter(new Cards(episodes, it -> startActivity(new Intent(this, PlayerActivity.class)
-                        .putExtra(PlayerActivity.URL, it.url).putExtra(PlayerActivity.TITLE, it.name))));
-            }
             root.addView(grid, new LinearLayout.LayoutParams(-1, 900));
+            if (url != null && url.startsWith("series:")) loadSeries(url.substring(7), grid);
+            else {
+                java.util.List<Item> episodes = getEpisodes(title);
+                if (episodes != null) grid.setAdapter(new Cards(episodes, this::playEpisode));
+            }
         }
         setContentView(sv);
     }
@@ -101,6 +102,34 @@ public final class DetailActivity extends Activity {
                 for (Item i : l) if (i.episodes != null && i.name.equals(title)) return i.episodes;
         }
         return null;
+    }
+
+    private void playEpisode(Item it) {
+        startActivity(new Intent(this, PlayerActivity.class)
+                .putExtra(PlayerActivity.URL, it.url).putExtra(PlayerActivity.TITLE, it.name));
+    }
+
+    /** Pide los episodios de la serie a la API (get_series_info) y rellena ficha + rejilla. */
+    private void loadSeries(String seriesId, RecyclerView grid) {
+        App app = App.get(this);
+        String listUrl = app.store.listUrl(app.repo.currentSlot() == null ? tv.sofa.app.core.Slot.NORMAL : app.repo.currentSlot());
+        final String base = XtreamApi.base(listUrl), u = app.store.user(), p = app.store.pass();
+        final String api = XtreamApi.action(base, u, p, "get_series_info") + "&series_id=" + seriesId;
+        plot.setText(getString(R.string.loading));
+        IO.execute(() -> {
+            try {
+                String json = Http.get(api);
+                Xtream.Info info = Xtream.parseSeriesInfo(json, null);
+                java.util.List<Item> eps = XtreamApi.episodes(json, base, u, p);
+                main.post(() -> {
+                    show(info);
+                    if (eps.isEmpty()) plot.setText(plot.getText() + "\n\n(No se han podido cargar los episodios)");
+                    grid.setAdapter(new Cards(eps, this::playEpisode));
+                });
+            } catch (Exception e) {
+                main.post(() -> plot.setText("No se han podido cargar los episodios."));
+            }
+        });
     }
 
     private void loadMovie(String url) {
