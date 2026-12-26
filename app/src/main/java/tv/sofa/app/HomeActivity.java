@@ -34,6 +34,7 @@ public final class HomeActivity extends Activity {
     private List<String> groupNames = new ArrayList<>();
     private Catalog.Part section;
     private boolean adultUnlocked;
+    private boolean posterGrid;
     private static final int VPN_REQUEST = 1;
 
     @Override protected void onCreate(Bundle b) {
@@ -65,6 +66,17 @@ public final class HomeActivity extends Activity {
                 else if (in(groupsView, f) && gridView.getAdapter() != null && gridView.getAdapter().getItemCount() > 0) {
                     focus(gridView); return true;
                 }
+            } else if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                RecyclerView pane = in(gridView, f) ? gridView : in(groupsView, f) ? groupsView : in(sectionsView, f) ? sectionsView : null;
+                if (pane != null && pane.getAdapter() != null) {
+                    int span = pane == gridView ? 4 : 1;
+                    int count = pane.getAdapter().getItemCount();
+                    int pos = adapterPos(pane, f);
+                    if (pos != RecyclerView.NO_POSITION) {
+                        if (k == KeyEvent.KEYCODE_DPAD_UP && pos < span) { if (vpnBtn != null) vpnBtn.requestFocus(); return true; }
+                        if (k == KeyEvent.KEYCODE_DPAD_DOWN && pos + span >= count) return true;   // borde inferior: no salir
+                    }
+                }
             }
         }
         return super.dispatchKeyEvent(e);
@@ -87,6 +99,15 @@ public final class HomeActivity extends Activity {
         else rv.requestFocus();
     }
 
+    private int adapterPos(RecyclerView rv, View focused) {
+        for (View v = focused; v != null; ) {
+            android.view.ViewParent par = v.getParent();
+            if (par == rv) return rv.getChildAdapterPosition(v);
+            v = par instanceof View ? (View) par : null;
+        }
+        return RecyclerView.NO_POSITION;
+    }
+
     private Integer gridColumn(View focused) {
         for (View v = focused; v != null; ) {
             android.view.ViewParent par = v.getParent();
@@ -104,8 +125,9 @@ public final class HomeActivity extends Activity {
         super.onResume();
         boolean vpn = app.vpn.anyVpnActive();
         refreshVpnButton(vpn, false);
-        if (app.repo.current() == null) chooseListForVpn(vpn);
-        else { reloadSections(); }
+        Slot want = Slot.choose(app.store.mode(), vpn, app.store.hasList(Slot.NORMAL), app.store.hasList(Slot.VPN));
+        if (app.repo.current() == null || app.repo.currentSlot() != want) chooseListForVpn(vpn);
+        // Si la lista correcta ya está cargada, no reconstruimos: así conserva dónde estabas.
     }
 
     // ---------- Interfaz ----------
@@ -232,12 +254,25 @@ public final class HomeActivity extends Activity {
         SECTIONS.add(null); SECTION_LABELS.add(getString(R.string.search));
         if (!c.part(Catalog.Part.ADULT).isEmpty()) { SECTIONS.add(Catalog.Part.ADULT); SECTION_LABELS.add(getString(R.string.adult)); }
 
-        Rail rail = new Rail(SECTION_LABELS, false, this::onSection);
+        List<String> display = new ArrayList<>();
+        for (String l : SECTION_LABELS) display.add(sectionIcon(l) + "  " + l);
+        Rail rail = new Rail(display, false, this::onSection);
         sectionsView.setAdapter(rail);
         int start = 0;
         for (int i = 0; i < SECTIONS.size(); i++) if (SECTIONS.get(i) != null) { start = i; break; }
         rail.setSelected(start);
         onSection(start);
+    }
+
+    private String sectionIcon(String label) {
+        if (label.equals(getString(R.string.live))) return "\uD83D\uDCFA";
+        if (label.equals(getString(R.string.sports))) return "\u26BD";
+        if (label.equals(getString(R.string.movies))) return "\uD83C\uDFAC";
+        if (label.equals(getString(R.string.series))) return "\uD83C\uDF9E";
+        if (label.equals(getString(R.string.favorites))) return "\u2B50";
+        if (label.equals(getString(R.string.search))) return "\uD83D\uDD0D";
+        if (label.equals(getString(R.string.adult))) return "\uD83D\uDD1E";
+        return "\uD83D\uDCC1";
     }
 
     private void addSection(Catalog c, Catalog.Part part, String label) {
@@ -258,17 +293,21 @@ public final class HomeActivity extends Activity {
 
     private void openPart(Catalog.Part part) {
         section = part;
+        posterGrid = part == Catalog.Part.MOVIES || part == Catalog.Part.SERIES;
         Map<String, List<Item>> groups = app.repo.current().part(part);
         groupNames = new ArrayList<>(groups.keySet());
-        Rail rail = new Rail(groupNames, true, this::showGroup);
+        List<String> display = new ArrayList<>();
+        for (String g : groupNames) display.add(Labels.groupIcon(g) + "  " + g);
+        Rail rail = new Rail(display, true, this::showGroup);
         groupsView.setAdapter(rail);
         if (!groupNames.isEmpty()) { rail.setSelected(0); showGroup(0); }
         else gridView.setAdapter(null);
+        if (sectionsView.hasFocus()) focus(groupsView);   // al elegir sección, salta a las categorías
     }
 
     private void showGroup(int index) {
         List<Item> items = app.repo.current().part(section).get(groupNames.get(index));
-        gridView.setAdapter(new Cards(items, this::play).onLong(this::addToFavorites));
+        gridView.setAdapter(new Cards(items, this::play, posterGrid).onLong(this::addToFavorites));
     }
 
     private void addToFavorites(Item it) {
@@ -300,12 +339,15 @@ public final class HomeActivity extends Activity {
     private void showFavorites() {
         section = null;
         tv.sofa.app.core.Favorites favs = app.store.favorites();
+        posterGrid = false;
         groupNames = new ArrayList<>();
         for (tv.sofa.app.core.Favorites.Folder f : favs.folders) groupNames.add(f.name);
         if (groupNames.isEmpty()) { groupsView.setAdapter(null); gridView.setAdapter(null); showStatus("Aún no has guardado favoritos. Mantén pulsado OK sobre un canal para añadirlo."); return; }
         status.setVisibility(View.GONE);
         final List<tv.sofa.app.core.Favorites.Folder> folders = favs.folders;
-        Rail rail = new Rail(groupNames, true, i -> showFavFolder(folders.get(i)));
+        List<String> display = new ArrayList<>();
+        for (String g : groupNames) display.add("\u2B50  " + g);
+        Rail rail = new Rail(display, true, i -> showFavFolder(folders.get(i)));
         groupsView.setAdapter(rail);
         rail.setSelected(0); showFavFolder(folders.get(0));
     }

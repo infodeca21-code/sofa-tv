@@ -7,7 +7,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -17,32 +16,39 @@ import java.util.List;
 
 import tv.sofa.app.core.Item;
 
-/** Rejilla de tarjetas para canales, películas, series o episodios. */
+/** Rejilla de tarjetas: póster (pelis/series) o logo (TV en directo). */
 final class Cards extends RecyclerView.Adapter<Cards.VH> {
     interface OnPick { void pick(Item item); }
     interface OnLong { void onLong(Item item); }
 
     private final List<Item> items;
     private final OnPick onPick;
+    private final boolean poster;
     private OnLong onLong;
 
-    Cards(List<Item> items, OnPick onPick) { this.items = items; this.onPick = onPick; }
+    Cards(List<Item> items, OnPick onPick) { this(items, onPick, false); }
+
+    Cards(List<Item> items, OnPick onPick, boolean poster) {
+        this.items = items; this.onPick = onPick; this.poster = poster;
+    }
+
     Cards onLong(OnLong l) { this.onLong = l; return this; }
 
     @Override public int getItemCount() { return items.size(); }
 
     @NonNull @Override public VH onCreateViewHolder(@NonNull ViewGroup parent, int type) {
         Context c = parent.getContext();
+        int w = poster ? 300 : 330, h = poster ? 500 : 250, imgH = poster ? 430 : 160;
         FrameLayout card = new FrameLayout(c);
-        card.setLayoutParams(new RecyclerView.LayoutParams(300, 210));
+        card.setLayoutParams(new RecyclerView.LayoutParams(w, h));
         card.setPadding(10, 10, 10, 10);
         card.setBackgroundColor(0xFF1B2231);
         card.setFocusable(true);
         card.setFocusableInTouchMode(true);
 
         ImageView logo = new ImageView(c);
-        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 120);
+        logo.setScaleType(poster ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, imgH);
         card.addView(logo, lp);
 
         TextView name = new TextView(c);
@@ -57,13 +63,19 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     @Override public void onBindViewHolder(@NonNull VH h, int pos) {
         Item it = items.get(pos);
         h.name.setText(it.name);
-        ImageLoader.into(h.logo, it.logo);
+        if (it.logo == null || it.logo.isEmpty()) {
+            h.logo.setImageDrawable(null);
+            h.logo.setBackgroundColor(0xFF232C3E);   // marcador cuando no hay carátula
+        } else {
+            h.logo.setBackgroundColor(0x00000000);
+            ImageLoader.into(h.logo, it.logo);
+        }
         View card = h.itemView;
         card.setOnFocusChangeListener((v, has) -> {
             v.setBackgroundColor(has ? 0xFFFFB545 : 0xFF1B2231);
             h.name.setTextColor(has ? 0xFF1C1405 : 0xFFEEF1F6);
             h.name.setTypeface(null, has ? Typeface.BOLD : Typeface.NORMAL);
-            v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(120).start();
+            v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(120).start();
         });
         card.setOnClickListener(v -> onPick.pick(it));
         card.setOnLongClickListener(v -> { if (onLong != null) { onLong.onLong(it); return true; } return false; });

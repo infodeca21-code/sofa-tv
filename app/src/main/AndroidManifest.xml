@@ -8,6 +8,11 @@
 
     <!-- Es una app de televisor, no de móvil -->
     <uses-feature android:name="android.software.leanback" android:required="true" />
+    <!-- Necesario en Android 11+ para poder ver y abrir la app de Surfshark -->
+    <queries>
+        <package android:name="com.surfshark.vpnclient.android" />
+    </queries>
+
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <application
