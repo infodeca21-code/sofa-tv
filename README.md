@@ -16,7 +16,8 @@ para manejarse con el mando y con lo mínimo de configuración.
 - **Adultos** oculto tras un PIN que puedes crear y cambiar; su contenido **nunca** aparece en el buscador del resto de secciones.
 - **Ficha de películas y series:** carátula, sinopsis, reparto y valoración (vía la API de Xtream de tu proveedor).
 - **Audio y subtítulos:** elige pista con el botón MENÚ del mando durante la reproducción.
-- **Configuración desde el móvil:** Ajustes muestra un QR; abres esa web en el móvil y rellenas las listas y subes los archivos .conf sin teclear con el mando.
+- **Configuración en el propio aparato:** en Ajustes puedes escribir usuario y contraseña a mano e importar el archivo .conf de la VPN, sin QR (ideal si instalas la app en el móvil).
+- **Configuración desde el móvil (para la tele):** Ajustes muestra un QR; abres esa web en el móvil y rellenas las listas y subes los archivos .conf sin teclear con el mando.
 
 ## Compilar el APK
 

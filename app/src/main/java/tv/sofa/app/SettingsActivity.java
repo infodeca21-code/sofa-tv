@@ -3,6 +3,10 @@ package tv.sofa.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.net.Uri;
+import android.text.InputType;
+import android.widget.EditText;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -40,6 +44,9 @@ public final class SettingsActivity extends Activity {
         header2("Listas");
         item("Configurar desde el móvil (QR)", "Añade o cambia las listas y los archivos de VPN", () ->
                 startActivity(new Intent(this, SetupActivity.class)));
+        item("Usuario y contraseña", creds(), this::enterCreds);
+        item("Servidores (avanzado)", "Cambiar las direcciones de los proveedores", this::editServers);
+        item("Importar archivo de VPN (.conf)", "Elige un archivo .conf de Surfshark desde este aparato", this::importConf);
         item("Actualizar la lista ahora", estado(), () ->
                 app.repo.load(app.repo.currentSlot() == null ? Slot.NORMAL : app.repo.currentSlot(), true, (c, e) ->
                         Toast.makeText(this, e == null ? "Lista actualizada" : e, Toast.LENGTH_LONG).show()));
@@ -122,6 +129,87 @@ public final class SettingsActivity extends Activity {
                     app.repo.reclassify((c, e) -> Toast.makeText(this, "Categorías actualizadas", Toast.LENGTH_SHORT).show());
                 }).show();
     }
+
+    private String creds() {
+        String u = app.store.user();
+        return u.isEmpty() ? "Sin configurar" : "Usuario: " + u;
+    }
+
+    /** Escribir usuario y contraseña a mano (sirve en móvil y en la tele). */
+    private void enterCreds() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(50, 20, 50, 0);
+        final EditText user = new EditText(this);
+        user.setHint("Usuario"); user.setText(app.store.user());
+        user.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        final EditText pass = new EditText(this);
+        pass.setHint("Contraseña");
+        pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        box.addView(user); box.addView(pass);
+        new AlertDialog.Builder(this).setTitle("Usuario y contraseña")
+                .setMessage("Valen para las dos listas (con VPN y sin VPN).")
+                .setView(box)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    String u = user.getText().toString().trim(), p = pass.getText().toString();
+                    if (u.isEmpty() || p.isEmpty()) { toast("Pon usuario y contraseña"); return; }
+                    app.store.setCreds(u, p);
+                    app.store.invalidateCache();
+                    app.repo.load(Slot.NORMAL, true, (c, e) -> { toast(e == null ? "Guardado" : e); render(); });
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void editServers() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(50, 20, 50, 0);
+        final EditText tn = new EditText(this); tn.setText(app.store.template(Slot.NORMAL));
+        final EditText tv = new EditText(this); tv.setText(app.store.template(Slot.VPN));
+        tn.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        tv.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        TextView l1 = new TextView(this); l1.setText("Servidor sin VPN"); l1.setTextColor(0xFFAAB4C5);
+        TextView l2 = new TextView(this); l2.setText("Servidor con VPN"); l2.setTextColor(0xFFAAB4C5);
+        box.addView(l1); box.addView(tn); box.addView(l2); box.addView(tv);
+        new AlertDialog.Builder(this).setTitle("Servidores")
+                .setMessage("Usa {USER} y {PASS} donde van el usuario y la contraseña.")
+                .setView(box)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    app.store.setTemplate(Slot.NORMAL, tn.getText().toString());
+                    app.store.setTemplate(Slot.VPN, tv.getText().toString());
+                    app.store.invalidateCache(); render(); toast("Servidores guardados");
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void importConf() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try { startActivityForResult(i, 42); }
+        catch (Exception e) { toast("No hay selector de archivos en este aparato"); }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != 42 || res != RESULT_OK || data == null || data.getData() == null) return;
+        Uri uri = data.getData();
+        try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n; while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            String text = new String(b.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+            String problem = tv.sofa.app.core.WgConf.problem(text);
+            if (problem != null) { toast("El archivo " + problem); return; }
+            String name = uri.getLastPathSegment();
+            if (name != null && name.contains("/")) name = name.substring(name.lastIndexOf('/') + 1);
+            app.store.putVpn(tv.sofa.app.core.WgConf.label(name == null ? "vpn" : name), text);
+            render(); toast("Archivo de VPN añadido");
+        } catch (Exception e) {
+            toast("No se ha podido leer el archivo");
+        }
+    }
+
+    private void toast(String m) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show(); }
 
     // ---------- piezas visuales ----------
     private void header(String t) {
