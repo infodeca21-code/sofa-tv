@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -43,6 +44,60 @@ public final class HomeActivity extends Activity {
             refreshVpnButton(active, connecting);
             if (!connecting) chooseListForVpn(active);
         });
+    }
+
+    /** Navegación con el mando entre las tres columnas, para que izquierda/derecha no se salgan. */
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN && sectionsView != null) {
+            int k = e.getKeyCode();
+            View f = getCurrentFocus();
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (in(gridView, f)) {
+                    Integer col = gridColumn(f);
+                    if (col == null || col == 0) { focus(groupsView); return true; }
+                } else if (in(groupsView, f)) {
+                    focus(sectionsView); return true;
+                } else if (in(sectionsView, f)) {
+                    return true;   // borde izquierdo: no salir de la app
+                }
+            } else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (in(sectionsView, f)) { focus(groupsView); return true; }
+                else if (in(groupsView, f) && gridView.getAdapter() != null && gridView.getAdapter().getItemCount() > 0) {
+                    focus(gridView); return true;
+                }
+            }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private static boolean in(View container, View focused) {
+        for (View v = focused; v != null; ) {
+            if (v == container) return true;
+            android.view.ViewParent par = v.getParent();
+            v = par instanceof View ? (View) par : null;
+        }
+        return false;
+    }
+
+    private void focus(RecyclerView rv) {
+        if (rv == null || rv.getAdapter() == null || rv.getAdapter().getItemCount() == 0) return;
+        View child = rv.getFocusedChild();
+        if (child != null) { child.requestFocus(); return; }
+        if (rv.getChildCount() > 0) rv.getChildAt(0).requestFocus();
+        else rv.requestFocus();
+    }
+
+    private Integer gridColumn(View focused) {
+        for (View v = focused; v != null; ) {
+            android.view.ViewParent par = v.getParent();
+            if (par == gridView) {
+                int pos = gridView.getChildAdapterPosition(v);
+                if (pos == RecyclerView.NO_POSITION) return null;
+                return pos % 4;   // 4 columnas
+            }
+            v = par instanceof View ? (View) par : null;
+        }
+        return null;
     }
 
     @Override protected void onResume() {
