@@ -12,7 +12,7 @@ final class Http {
     static String get(String url) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(12000); c.setReadTimeout(12000);
-        c.setRequestProperty("User-Agent", "VLC/3.0 LibVLC/3.0");
+        c.setRequestProperty("User-Agent", Agent.value);
         c.setInstanceFollowRedirects(true);
         if (c.getResponseCode() != 200) throw new IllegalStateException("http " + c.getResponseCode());
         try (InputStream in = c.getInputStream()) {

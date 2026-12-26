@@ -69,7 +69,7 @@ public final class Repo {
         if (url.isEmpty()) throw new IllegalStateException("sin_lista");
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(20000); c.setReadTimeout(30000);
-        c.setRequestProperty("User-Agent", "VLC/3.0 LibVLC/3.0");
+        c.setRequestProperty("User-Agent", Agent.value);
         c.setInstanceFollowRedirects(true);
         int code = c.getResponseCode();
         if (code != 200) throw new IllegalStateException("http_" + code);

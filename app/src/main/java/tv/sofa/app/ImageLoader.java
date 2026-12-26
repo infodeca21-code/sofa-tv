@@ -18,7 +18,7 @@ final class ImageLoader {
     private static final LruCache<String, Bitmap> CACHE = new LruCache<>(4 * 1024 * 1024) {
         @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
     };
-    private static final ExecutorService IO = Executors.newFixedThreadPool(3);
+    private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     private ImageLoader() {}
@@ -30,6 +30,7 @@ final class ImageLoader {
         if (hit != null) { v.setImageBitmap(hit); return; }
         v.setImageDrawable(null);
         IO.execute(() -> {
+            if (Agent.playing) return;   // no robar la conexión al vídeo
             Bitmap bmp = fetch(url);
             if (bmp == null) return;
             CACHE.put(url, bmp);
@@ -42,7 +43,7 @@ final class ImageLoader {
         try {
             c = (HttpURLConnection) new URL(url).openConnection();
             c.setConnectTimeout(8000); c.setReadTimeout(8000);
-            c.setRequestProperty("User-Agent", "VLC/3.0 LibVLC/3.0");
+            c.setRequestProperty("User-Agent", Agent.value);
             if (c.getResponseCode() != 200) return null;
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inSampleSize = 1;

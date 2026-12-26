@@ -47,6 +47,7 @@ public final class SettingsActivity extends Activity {
         item("Usuario y contraseña", creds(), this::enterCreds);
         item("Servidores (avanzado)", "Cambiar las direcciones de los proveedores", this::editServers);
         item("Importar archivo de VPN (.conf)", "Elige un archivo .conf de Surfshark desde este aparato", this::importConf);
+        item("Identificador (avanzado)", "Cómo se presenta la app ante el proveedor; cámbialo si da 403/884", this::editAgent);
         item("Actualizar la lista ahora", estado(), () ->
                 app.repo.load(app.repo.currentSlot() == null ? Slot.NORMAL : app.repo.currentSlot(), true, (c, e) ->
                         Toast.makeText(this, e == null ? "Lista actualizada" : e, Toast.LENGTH_LONG).show()));
@@ -179,6 +180,25 @@ public final class SettingsActivity extends Activity {
                     app.store.setTemplate(Slot.VPN, tv.getText().toString());
                     app.store.invalidateCache(); render(); toast("Servidores guardados");
                 })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void editAgent() {
+        final EditText in = new EditText(this);
+        in.setText(app.store.userAgent());
+        in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        new AlertDialog.Builder(this).setTitle("Identificador (User-Agent)")
+                .setMessage("Por defecto se presenta como un navegador. Si tu proveedor pide otro, prueba p. ej. IPTVSmartersPlayer/1.0 u okhttp/4.9.3.")
+                .setView(in)
+                .setPositiveButton("Guardar", (d, w) -> {
+                    app.store.setUserAgent(in.getText().toString());
+                    Agent.value = app.store.userAgent();
+                    app.store.invalidateCache();
+                    app.repo.load(app.repo.currentSlot() == null ? Slot.NORMAL : app.repo.currentSlot(), true,
+                            (c, e) -> toast(e == null ? "Guardado" : e));
+                    render();
+                })
+                .setNeutralButton("Por defecto", (d, w) -> { app.store.setUserAgent(""); Agent.value = app.store.userAgent(); render(); })
                 .setNegativeButton("Cancelar", null).show();
     }
 

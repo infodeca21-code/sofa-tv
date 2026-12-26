@@ -13,6 +13,7 @@ public final class App extends Application {
         store = new Store(this);
         repo = new Repo(store);
         vpn = new VpnManager(this, store);
+        Agent.value = store.userAgent();
     }
 
     public static App get(android.content.Context c) { return (App) c.getApplicationContext(); }

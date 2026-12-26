@@ -97,6 +97,10 @@ public final class Store {
 
     private static String safe(String s) { return s.replaceAll("[^A-Za-z0-9 ._·-]", "_"); }
 
+    // --- Identificador (User-Agent) ---
+    public String userAgent() { return p.getString("ua", Agent.DEFAULT); }
+    public void setUserAgent(String ua) { p.edit().putString("ua", ua.trim().isEmpty() ? Agent.DEFAULT : ua.trim()).apply(); }
+
     // --- Favoritos ---
     public Favorites favorites() { return Favorites.fromJson(p.getString("favs", "[]")); }
     public void saveFavorites(Favorites f) { p.edit().putString("favs", f.toJson()).apply(); }

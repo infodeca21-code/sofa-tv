@@ -18,6 +18,8 @@ import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
 
@@ -54,7 +56,11 @@ public final class PlayerActivity extends Activity {
     }
 
     private void start(String url) {
-        player = new ExoPlayer.Builder(this).build();
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                .setUserAgent(Agent.value).setAllowCrossProtocolRedirects(true);
+        player = new ExoPlayer.Builder(this)
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(http)).build();
+        Agent.playing = true;
         view.setPlayer(player);
         player.addListener(new Player.Listener() {
             @Override public void onPlayerError(PlaybackException e) {
@@ -120,6 +126,7 @@ public final class PlayerActivity extends Activity {
 
     @Override protected void onStop() {
         super.onStop();
+        Agent.playing = false;
         if (player != null) { player.release(); player = null; }
     }
 }
