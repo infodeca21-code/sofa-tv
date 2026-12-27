@@ -96,7 +96,8 @@ public final class DetailActivity extends Activity {
         if (kind == Item.Kind.MOVIE) {
             play.setText("▶  Reproducir");
             play.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)
-                    .putExtra(PlayerActivity.URL, url).putExtra(PlayerActivity.TITLE, title)));
+                    .putExtra(PlayerActivity.URL, url).putExtra(PlayerActivity.TITLE, title)
+                    .putExtra(PlayerActivity.RESUMABLE, true)));
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2); pp.topMargin = 20;
             info.addView(play, pp);
             play.requestFocus();
@@ -143,7 +144,8 @@ public final class DetailActivity extends Activity {
 
     private void playEpisode(Item it) {
         startActivity(new Intent(this, PlayerActivity.class)
-                .putExtra(PlayerActivity.URL, it.url).putExtra(PlayerActivity.TITLE, it.name));
+                .putExtra(PlayerActivity.URL, it.url).putExtra(PlayerActivity.TITLE, it.name)
+                .putExtra(PlayerActivity.RESUMABLE, true));
     }
 
     /** Pide los episodios de la serie a la API (get_series_info) y rellena ficha + rejilla. */

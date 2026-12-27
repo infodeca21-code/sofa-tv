@@ -141,6 +141,37 @@ public final class Store {
         } catch (Exception ignored) {}
     }
 
+    // --- Posiciones de reproducción (continuar viendo) ---
+    /** Posición guardada (ms) de una peli/episodio, o 0 si no hay. */
+    public long getPosition(String url) {
+        if (url == null || url.isEmpty()) return 0;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(p.getString("positions", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.getJSONObject(i);
+                if (url.equals(o.optString("u"))) return o.optLong("p");
+            }
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    /** Guarda la posición. Si está casi al final o al principio, la olvida (se considera vista). */
+    public void savePosition(String url, long pos, long dur) {
+        if (url == null || url.isEmpty()) return;
+        try {
+            org.json.JSONArray old = new org.json.JSONArray(p.getString("positions", "[]"));
+            org.json.JSONArray out = new org.json.JSONArray();
+            boolean keep = pos > 10000 && (dur <= 0 || pos < dur - 15000);
+            if (keep) out.put(new org.json.JSONObject().put("u", url).put("p", pos).put("d", dur));
+            for (int i = 0; i < old.length() && out.length() < 80; i++) {
+                if (!old.getJSONObject(i).optString("u").equals(url)) out.put(old.getJSONObject(i));
+            }
+            p.edit().putString("positions", out.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public void clearPosition(String url) { savePosition(url, 0, 1); }
+
     // --- Favoritos ---
     public Favorites favorites() { return Favorites.fromJson(p.getString("favs", "[]")); }
     public void saveFavorites(Favorites f) { p.edit().putString("favs", f.toJson()).apply(); }

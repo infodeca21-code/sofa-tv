@@ -4,6 +4,8 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -19,6 +21,7 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
@@ -28,16 +31,31 @@ import java.util.List;
 
 /** Reproduce un canal, película o episodio, con elección de audio y subtítulos. */
 public final class PlayerActivity extends Activity {
-    public static final String URL = "url", TITLE = "title";
+    public static final String URL = "url", TITLE = "title", RESUMABLE = "resumable";
 
     private ExoPlayer player;
     private PlayerView view;
     private TextView error;
-    private String title;
+    private String title, url;
+    private boolean resumable;        // pelis/series: se guarda posición y se puede continuar
+    private long startAtMs;           // dónde arrancar tras preguntar
+    private long lastPos;             // última posición conocida (para reintentos)
+    private int retries;
+
+    private final Handler ticker = new Handler(Looper.getMainLooper());
+    private final Runnable saveTick = new Runnable() {
+        @Override public void run() {
+            savePos();
+            ticker.postDelayed(this, 5000);
+        }
+    };
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         title = getIntent().getStringExtra(TITLE);
+        url = getIntent().getStringExtra(URL);
+        resumable = getIntent().getBooleanExtra(RESUMABLE, false);
+
         view = new PlayerView(this);
         view.setBackgroundColor(0xFF000000);
         view.setUseController(true);
@@ -52,30 +70,91 @@ public final class PlayerActivity extends Activity {
         root.addView(view);
         root.addView(error);
         setContentView(root);
-        start(getIntent().getStringExtra(URL));
+
+        long saved = resumable ? app().store.getPosition(url) : 0;
+        if (saved > 10000) askResume(saved);
+        else { startAtMs = 0; start(); }
     }
 
-    private void start(String url) {
+    private App app() { return (App) getApplication(); }
+
+    /** Pregunta si continuar donde se dejó o empezar de cero. */
+    private void askResume(long saved) {
+        startAtMs = saved;
+        new AlertDialog.Builder(this)
+                .setTitle(title == null ? "Continuar" : title)
+                .setMessage("¿Quieres continuar donde lo dejaste (" + fmt(saved) + ") o empezar desde el principio?")
+                .setCancelable(false)
+                .setPositiveButton("Continuar " + fmt(saved), (d, w) -> { startAtMs = saved; start(); })
+                .setNegativeButton("Desde el principio", (d, w) -> {
+                    startAtMs = 0;
+                    app().store.clearPosition(url);
+                    start();
+                })
+                .show();
+    }
+
+    private void start() {
         DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-                .setUserAgent(Agent.value).setAllowCrossProtocolRedirects(true);
+                .setUserAgent(Agent.value)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(15000)
+                .setKeepPostFor302Redirects(true);
+        // Búfer más holgado: menos microcortes en streams irregulares.
+        DefaultLoadControl load = new DefaultLoadControl.Builder()
+                .setBufferDurationsMs(30000, 120000, 2500, 5000)
+                .build();
         player = new ExoPlayer.Builder(this)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http)).build();
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
+                .setLoadControl(load)
+                .build();
         Agent.playing = true;
         view.setPlayer(player);
         player.addListener(new Player.Listener() {
-            @Override public void onPlayerError(PlaybackException e) {
-                String extra = "";
-                Throwable cause = e.getCause();
-                if (cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
-                    extra = " (error " + ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) cause).responseCode + ")";
-                }
-                error.setText("No se puede reproducir «" + title + "»" + extra + ".\nSi usas VPN: prueba a cambiar de país en Surfshark; el proveedor puede bloquear algunas IP de VPN.");
-                error.setVisibility(View.VISIBLE);
+            @Override public void onPlayerError(PlaybackException e) { handleError(e); }
+            @Override public void onPlaybackStateChanged(int state) {
+                if (state == Player.STATE_READY) { retries = 0; error.setVisibility(View.GONE); }
+                else if (state == Player.STATE_ENDED && resumable) app().store.clearPosition(url);
             }
+            @Override public void onPositionDiscontinuity(Player.PositionInfo a, Player.PositionInfo b, int reason) { savePos(); }
         });
         player.setMediaItem(MediaItem.fromUri(Uri.parse(url)));
+        if (startAtMs > 0) player.seekTo(startAtMs);
         player.setPlayWhenReady(true);
         player.prepare();
+        ticker.postDelayed(saveTick, 5000);
+    }
+
+    /** Ante un corte, reintenta unas cuantas veces retomando por donde iba antes de rendirse. */
+    private void handleError(PlaybackException e) {
+        long at = player != null ? Math.max(lastPos, player.getCurrentPosition()) : lastPos;
+        if (retries < 4) {
+            retries++;
+            error.setText("Se ha cortado la emisión. Reconectando… (" + retries + "/4)");
+            error.setVisibility(View.VISIBLE);
+            ticker.postDelayed(() -> {
+                if (player == null) return;
+                if (resumable && at > 0) player.seekTo(at);
+                player.prepare();
+                player.setPlayWhenReady(true);
+            }, 1500);
+            return;
+        }
+        String extra = "";
+        Throwable cause = e.getCause();
+        if (cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+            extra = " (error " + ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) cause).responseCode + ")";
+        }
+        error.setText("No se puede reproducir «" + title + "»" + extra + ".\nSi usas VPN: prueba a cambiar de país en Surfshark; el proveedor puede bloquear algunas IP de VPN.");
+        error.setVisibility(View.VISIBLE);
+    }
+
+    private void savePos() {
+        if (!resumable || player == null) return;
+        long pos = player.getCurrentPosition();
+        long dur = player.getDuration();
+        if (pos > 0) { lastPos = pos; app().store.savePosition(url, pos, dur > 0 ? dur : 0); }
     }
 
     /** Menú de pistas: botón MENÚ del mando → audio y subtítulos. */
@@ -129,8 +208,16 @@ public final class PlayerActivity extends Activity {
                 }).show();
     }
 
+    private static String fmt(long ms) {
+        long s = ms / 1000, h = s / 3600, m = (s % 3600) / 60, sec = s % 60;
+        return h > 0 ? String.format(java.util.Locale.US, "%d:%02d:%02d", h, m, sec)
+                     : String.format(java.util.Locale.US, "%d:%02d", m, sec);
+    }
+
     @Override protected void onStop() {
         super.onStop();
+        ticker.removeCallbacksAndMessages(null);
+        savePos();
         Agent.playing = false;
         if (player != null) { player.release(); player = null; }
     }
