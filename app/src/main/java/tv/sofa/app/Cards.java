@@ -39,10 +39,14 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
 
     @NonNull @Override public VH onCreateViewHolder(@NonNull ViewGroup parent, int type) {
         Context c = parent.getContext();
-        int w = poster ? 300 : 330, h = poster ? 500 : 250, imgH = poster ? 430 : 160;
+        float d = c.getResources().getDisplayMetrics().density;
+        // Ancho = MATCH_PARENT para que cada tarjeta llene su columna de la parrilla.
+        // Alto fijo en dp (escala con la densidad de la tele). Antes eran px fijos y no llenaban.
+        int h = (int) ((poster ? 320 : 170) * d), imgH = (int) ((poster ? 250 : 120) * d);
+        int pad = (int) (8 * d);
         FrameLayout card = new FrameLayout(c);
-        card.setLayoutParams(new RecyclerView.LayoutParams(w, h));
-        card.setPadding(10, 10, 10, 10);
+        card.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
+        card.setPadding(pad, pad, pad, pad);
         card.setBackground(bg(0xFF1B2231));
         card.setFocusable(true);
         card.setFocusableInTouchMode(true);
