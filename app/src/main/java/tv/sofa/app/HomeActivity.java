@@ -24,6 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 import tv.sofa.app.core.Catalog;
+import tv.sofa.app.core.Genres;
 import tv.sofa.app.core.Item;
 import tv.sofa.app.core.Slot;
 
@@ -39,6 +40,7 @@ public final class HomeActivity extends Activity {
     private Catalog.Part section;
     private boolean adultUnlocked;
     private boolean posterGrid;
+    private Map<String, List<Item>> currentGroups;
     private static final int VPN_REQUEST = 1;
 
     @Override protected void onCreate(Bundle b) {
@@ -369,8 +371,9 @@ public final class HomeActivity extends Activity {
     private void openPart(Catalog.Part part) {
         section = part;
         posterGrid = part == Catalog.Part.MOVIES || part == Catalog.Part.SERIES;
-        Map<String, List<Item>> groups = app.repo.current().part(part);
-        groupNames = new ArrayList<>(groups.keySet());
+        Map<String, List<Item>> raw = app.repo.current().part(part);
+        currentGroups = posterGrid ? Genres.group(raw) : raw;
+        groupNames = new ArrayList<>(currentGroups.keySet());
         List<String> display = new ArrayList<>();
         for (String g : groupNames) display.add(Labels.groupIcon(g) + "  " + g);
         Rail rail = new Rail(display, true, this::showGroup);
@@ -382,7 +385,7 @@ public final class HomeActivity extends Activity {
 
     private void showGroup(int index) {
         try {
-            final List<Item> items = app.repo.current().part(section).get(groupNames.get(index));
+            final List<Item> items = currentGroups == null ? null : currentGroups.get(groupNames.get(index));
             final boolean poster = posterGrid;
             gridView.post(() -> {
                 try { gridView.setAdapter(items == null ? null : new Cards(items, this::play, poster).onLong(this::addToFavorites)); }

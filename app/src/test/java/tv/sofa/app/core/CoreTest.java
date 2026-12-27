@@ -168,6 +168,26 @@ public class CoreTest {
         assertEquals("", Xtream.parseVodInfo("basura").plot);
     }
 
+    @Test public void genres() {
+        assertEquals("Terror", Genres.of("ES - PELÍCULAS TERROR"));
+        assertEquals("Documental", Genres.of("ES - DOCUMENTALES"));
+        assertEquals("Infantil y familia", Genres.of("ES - INFANTILES Y FAMILIAS"));
+        assertEquals("Año 2026", Genres.of("ES - PELÍCULAS 2026"));
+        assertEquals("Otras", Genres.of("ES - PELÍCULAS SUBTITLES"));
+
+        java.util.LinkedHashMap<String, java.util.List<Item>> cat = new java.util.LinkedHashMap<>();
+        cat.put("ES - PELÍCULAS 2026", java.util.Arrays.asList(movie("a"), movie("b")));
+        cat.put("ES - PELÍCULAS TERROR", java.util.Arrays.asList(movie("c"), movie("a")));   // «a» duplicada
+        cat.put("ES - COMEDIA", java.util.Arrays.asList(movie("d")));
+        java.util.Map<String, java.util.List<Item>> g = Genres.group(cat);
+        // Géneros primero (Comedia, Terror), luego años
+        assertEquals("[Terror, Comedia, Año 2026]", g.keySet().toString());
+        assertEquals(2, g.get("Terror").size());   // c y a (sin duplicar con 2026)
+        assertEquals(2, g.get("Año 2026").size());
+    }
+
+    static Item movie(String id) { return new Item("Peli " + id, "", "cat", "http://s/movie/u/p/" + id + ".mkv", "", Item.Kind.MOVIE); }
+
     @Test public void xtreamApi() {
         assertTrue(XtreamApi.looksXtream("https://pro.ffibo.xyz/get.php?username=a&password=b&type=m3u_plus"));
         assertFalse(XtreamApi.looksXtream("http://host/lista.m3u"));

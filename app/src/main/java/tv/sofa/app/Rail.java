@@ -19,12 +19,20 @@ final class Rail extends RecyclerView.Adapter<Rail.VH> {
     private final OnChoose onChoose;
     private final boolean selectOnFocus;
     private int selected = 0;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     Rail(List<String> labels, boolean selectOnFocus, OnChoose onChoose) {
         this.labels = labels; this.selectOnFocus = selectOnFocus; this.onChoose = onChoose;
     }
 
-    void setSelected(int i) { int old = selected; selected = i; notifyItemChanged(old); notifyItemChanged(i); }
+    void setSelected(int i) {
+        final int old = selected;
+        selected = i;
+        // Aplazado: evita "Cannot call this method while RecyclerView is computing a layout or scrolling".
+        handler.post(() -> {
+            try { notifyItemChanged(old); notifyItemChanged(i); } catch (Throwable ignored) {}
+        });
+    }
 
     @Override public int getItemCount() { return labels.size(); }
 
