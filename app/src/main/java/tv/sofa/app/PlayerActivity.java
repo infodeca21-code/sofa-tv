@@ -48,6 +48,7 @@ public final class PlayerActivity extends Activity {
     private boolean resumable;        // pelis/series: se guarda posición y se puede continuar
     private long startAtMs;           // dónde arrancar tras preguntar
     private long lastPos;             // última posición conocida (para reintentos)
+    private long lastReconnectPos;    // evita bucles si el servidor corta en el mismo punto
     private int retries;
 
     // Caché en disco compartida (una sola por proceso). Guarda lo descargado y lo que va por delante,
@@ -146,7 +147,7 @@ public final class PlayerActivity extends Activity {
             @Override public void onPlayerError(PlaybackException e) { handleError(e); }
             @Override public void onPlaybackStateChanged(int state) {
                 if (state == Player.STATE_READY) { retries = 0; error.setVisibility(View.GONE); }
-                else if (state == Player.STATE_ENDED && resumable) app().store.clearPosition(url);
+                else if (state == Player.STATE_ENDED) onEnded();
             }
             @Override public void onPositionDiscontinuity(Player.PositionInfo a, Player.PositionInfo b, int reason) { savePos(); }
         });
@@ -157,13 +158,34 @@ public final class PlayerActivity extends Activity {
         ticker.postDelayed(saveTick, 5000);
     }
 
+    /**
+     * Muchos servidores cortan la conexión a los ~10 min y mandan un «fin» limpio: el reproductor
+     * cree que la peli terminó. Si no estamos realmente en el tramo final, reconectamos por el mismo
+     * punto sin avisar (solo un breve rebuffer), así la emisión continúa.
+     */
+    private void onEnded() {
+        if (player == null) return;
+        long pos = player.getCurrentPosition(), dur = player.getDuration();
+        boolean reallyEnded = dur <= 0 || pos >= dur - 20000;
+        if (resumable && !reallyEnded && pos > lastReconnectPos + 1000) {
+            lastReconnectPos = pos;
+            player.seekTo(pos);
+            player.prepare();
+            player.setPlayWhenReady(true);
+            return;
+        }
+        if (resumable) app().store.clearPosition(url);   // fin de verdad: olvidar posición
+    }
+
     /** Ante un corte, reintenta unas cuantas veces retomando por donde iba antes de rendirse. */
     private void handleError(PlaybackException e) {
         long at = player != null ? Math.max(lastPos, player.getCurrentPosition()) : lastPos;
         if (retries < 4) {
             retries++;
-            error.setText("Se ha cortado la emisión. Reconectando… (" + retries + "/4)");
-            error.setVisibility(View.VISIBLE);
+            if (retries >= 2) {   // el primer reintento es silencioso para que no parpadee
+                error.setText("Se ha cortado la emisión. Reconectando… (" + retries + "/4)");
+                error.setVisibility(View.VISIBLE);
+            }
             ticker.postDelayed(() -> {
                 if (player == null) return;
                 if (resumable && at > 0) player.seekTo(at);
