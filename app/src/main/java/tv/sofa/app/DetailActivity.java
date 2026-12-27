@@ -3,6 +3,7 @@ package tv.sofa.app;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
@@ -30,6 +31,35 @@ public final class DetailActivity extends Activity {
     private final Handler main = new Handler(Looper.getMainLooper());
 
     private TextView meta, plot;
+    private RecyclerView seasonsView, episodesGrid;
+
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        if (e.getAction() == KeyEvent.ACTION_DOWN && seasonsView != null && episodesGrid != null) {
+            View f = getCurrentFocus();
+            int k = e.getKeyCode();
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT && in(episodesGrid, f) && col3(f) == 0) { req(seasonsView); return true; }
+            if (k == KeyEvent.KEYCODE_DPAD_RIGHT && in(seasonsView, f)) { req(episodesGrid); return true; }
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private static boolean in(View c, View f) {
+        for (View v = f; v != null; ) { if (v == c) return true; android.view.ViewParent par = v.getParent(); v = par instanceof View ? (View) par : null; }
+        return false;
+    }
+
+    private void req(RecyclerView rv) {
+        if (rv.getAdapter() == null || rv.getAdapter().getItemCount() == 0) return;
+        View c = rv.getFocusedChild();
+        if (c != null) c.requestFocus(); else if (rv.getChildCount() > 0) rv.getChildAt(0).requestFocus(); else rv.requestFocus();
+    }
+
+    private Integer col3(View f) {
+        for (View v = f; v != null; ) { android.view.ViewParent par = v.getParent();
+            if (par == episodesGrid) { int pos = episodesGrid.getChildAdapterPosition(v); return pos < 0 ? null : pos % 3; }
+            v = par instanceof View ? (View) par : null; }
+        return null;
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -79,14 +109,21 @@ public final class DetailActivity extends Activity {
         root.addView(head);
 
         if (kind == Item.Kind.SERIES) {
-            final RecyclerView grid = new RecyclerView(this);
-            grid.setLayoutManager(new GridLayoutManager(this, 4));
-            grid.setPadding(0, 30, 0, 0);
-            root.addView(grid, new LinearLayout.LayoutParams(-1, 900));
-            if (url != null && url.startsWith("series:")) loadSeries(url.substring(7), grid);
+            LinearLayout row = new LinearLayout(this);
+            row.setPadding(0, 30, 0, 0);
+            seasonsView = new RecyclerView(this);
+            seasonsView.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(this));
+            seasonsView.setBackgroundColor(0xFF13203A);
+            row.addView(seasonsView, new LinearLayout.LayoutParams(320, -1));
+            episodesGrid = new RecyclerView(this);
+            episodesGrid.setLayoutManager(new GridLayoutManager(this, 3));
+            episodesGrid.setPadding(20, 0, 0, 0);
+            row.addView(episodesGrid, new LinearLayout.LayoutParams(0, -1, 1f));
+            root.addView(row, new LinearLayout.LayoutParams(-1, 900));
+            if (url != null && url.startsWith("series:")) loadSeries(url.substring(7));
             else {
                 java.util.List<Item> episodes = getEpisodes(title);
-                if (episodes != null) grid.setAdapter(new Cards(episodes, this::playEpisode));
+                if (episodes != null) episodesGrid.setAdapter(new Cards(episodes, this::playEpisode));
             }
         }
         setContentView(sv);
@@ -110,7 +147,7 @@ public final class DetailActivity extends Activity {
     }
 
     /** Pide los episodios de la serie a la API (get_series_info) y rellena ficha + rejilla. */
-    private void loadSeries(String seriesId, RecyclerView grid) {
+    private void loadSeries(String seriesId) {
         App app = App.get(this);
         String listUrl = app.store.listUrl(app.repo.currentSlot() == null ? tv.sofa.app.core.Slot.NORMAL : app.repo.currentSlot());
         final String base = XtreamApi.base(listUrl), u = app.store.user(), p = app.store.pass();
@@ -121,15 +158,34 @@ public final class DetailActivity extends Activity {
                 String json = Http.get(api);
                 Xtream.Info info = Xtream.parseSeriesInfo(json, null);
                 java.util.List<Item> eps = XtreamApi.episodes(json, base, u, p);
-                main.post(() -> {
-                    show(info);
-                    if (eps.isEmpty()) plot.setText(plot.getText() + "\n\n(No se han podido cargar los episodios)");
-                    grid.setAdapter(new Cards(eps, this::playEpisode));
-                });
+                main.post(() -> { show(info); showSeasons(eps); });
             } catch (Exception e) {
                 main.post(() -> plot.setText("No se han podido cargar los episodios."));
             }
         });
+    }
+
+    /** Agrupa los episodios por temporada y muestra un selector de temporadas. */
+    private void showSeasons(java.util.List<Item> eps) {
+        final java.util.LinkedHashMap<String, java.util.List<Item>> bySeason = new java.util.LinkedHashMap<>();
+        for (Item e : eps) {
+            java.util.List<Item> l = bySeason.get(e.group);
+            if (l == null) bySeason.put(e.group, l = new java.util.ArrayList<>());
+            l.add(e);
+        }
+        if (bySeason.isEmpty()) { plot.setText(plot.getText() + "\n\n(Sin episodios disponibles)"); return; }
+        final java.util.List<String> seasons = new java.util.ArrayList<>(bySeason.keySet());
+        java.util.Collections.sort(seasons, (a, b) -> num(a) - num(b));
+        Rail rail = new Rail(seasons, true, i -> episodesGrid.setAdapter(new Cards(bySeason.get(seasons.get(i)), this::playEpisode)));
+        seasonsView.setAdapter(rail);
+        rail.setSelected(0);
+        episodesGrid.setAdapter(new Cards(bySeason.get(seasons.get(0)), this::playEpisode));
+    }
+
+    private static int num(String s) {
+        StringBuilder d = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) if (Character.isDigit(s.charAt(i))) d.append(s.charAt(i));
+        try { return Integer.parseInt(d.toString()); } catch (Exception e) { return 0; }
     }
 
     private void loadMovie(String url) {

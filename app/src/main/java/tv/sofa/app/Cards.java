@@ -2,6 +2,7 @@ package tv.sofa.app;
 
 import android.content.Context;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -42,7 +43,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
         FrameLayout card = new FrameLayout(c);
         card.setLayoutParams(new RecyclerView.LayoutParams(w, h));
         card.setPadding(10, 10, 10, 10);
-        card.setBackgroundColor(0xFF1B2231);
+        card.setBackground(bg(0xFF1B2231));
         card.setFocusable(true);
         card.setFocusableInTouchMode(true);
 
@@ -72,13 +73,27 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
         }
         View card = h.itemView;
         card.setOnFocusChangeListener((v, has) -> {
-            v.setBackgroundColor(has ? 0xFFFFB545 : 0xFF1B2231);
+            v.setBackground(has ? bgFocus() : bg(0xFF1B2231));
+            v.setElevation(has ? 16f : 0f);
             h.name.setTextColor(has ? 0xFF1C1405 : 0xFFEEF1F6);
             h.name.setTypeface(null, has ? Typeface.BOLD : Typeface.NORMAL);
-            v.animate().scaleX(has ? 1.06f : 1f).scaleY(has ? 1.06f : 1f).setDuration(120).start();
+            v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(120).start();
         });
         card.setOnClickListener(v -> onPick.pick(it));
         card.setOnLongClickListener(v -> { if (onLong != null) { onLong.onLong(it); return true; } return false; });
+    }
+
+    private static GradientDrawable bg(int color) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color); g.setCornerRadius(16f);
+        return g;
+    }
+
+    private static GradientDrawable bgFocus() {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(0xFFFFB545); g.setCornerRadius(16f);
+        g.setStroke(4, 0xFFFFFFFF);
+        return g;
     }
 
     static final class VH extends RecyclerView.ViewHolder {

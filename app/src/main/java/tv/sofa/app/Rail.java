@@ -42,11 +42,19 @@ final class Rail extends RecyclerView.Adapter<Rail.VH> {
         t.setText(labels.get(pos));
         boolean sel = pos == selected;
         t.setTextColor(sel ? 0xFFFFB545 : 0xFFEEF1F6);
+        t.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+        t.setBackground(sel ? railBg(0x33FFB545) : null);
         t.setOnFocusChangeListener((v, has) -> {
-            v.setBackgroundColor(has ? 0x22FFB545 : 0x00000000);
+            v.setBackground(has ? railBg(0x55FFB545) : (pos == selected ? railBg(0x33FFB545) : null));
             if (has && selectOnFocus) { setSelected(pos); onChoose.choose(pos); }
         });
         t.setOnClickListener(v -> { setSelected(pos); onChoose.choose(pos); });
+    }
+
+    private static android.graphics.drawable.GradientDrawable railBg(int color) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(color); g.setCornerRadius(10f);
+        return g;
     }
 
     static final class VH extends RecyclerView.ViewHolder { VH(View v) { super(v); } }

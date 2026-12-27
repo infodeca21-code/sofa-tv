@@ -2,6 +2,10 @@ package tv.sofa.app;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -45,6 +49,7 @@ public final class HomeActivity extends Activity {
             refreshVpnButton(active, connecting);
             if (!connecting) chooseListForVpn(active);
         });
+        watchVpn();
     }
 
     /** Navegación con el mando entre las tres columnas, para que izquierda/derecha no se salgan. */
@@ -121,6 +126,37 @@ public final class HomeActivity extends Activity {
         return null;
     }
 
+    private ConnectivityManager.NetworkCallback vpnCallback;
+
+    /** Detecta cuando una VPN externa (Surfshark) se activa o cae, y cambia de lista solo. */
+    private void watchVpn() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            NetworkRequest req = new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_VPN).build();
+            vpnCallback = new ConnectivityManager.NetworkCallback() {
+                @Override public void onAvailable(Network n) { onVpnChange(); }
+                @Override public void onLost(Network n) { onVpnChange(); }
+            };
+            cm.registerNetworkCallback(req, vpnCallback);
+        } catch (Exception ignored) {}
+    }
+
+    private void onVpnChange() {
+        runOnUiThread(() -> {
+            boolean vpn = app.vpn.anyVpnActive();
+            refreshVpnButton(vpn, false);
+            chooseListForVpn(vpn);
+        });
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        if (vpnCallback != null) {
+            try { ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE)).unregisterNetworkCallback(vpnCallback); }
+            catch (Exception ignored) {}
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
         boolean vpn = app.vpn.anyVpnActive();
@@ -159,8 +195,8 @@ public final class HomeActivity extends Activity {
         // Cuerpo en tres columnas
         LinearLayout body = new LinearLayout(this);
         body.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
-        sectionsView = column(body, 260, 0xFF0A0E15);
-        groupsView = column(body, 360, 0xFF11161F);
+        sectionsView = column(body, 270, 0xFF080B12);
+        groupsView = column(body, 380, 0xFF13203A);
         gridView = new RecyclerView(this);
         gridView.setLayoutManager(new GridLayoutManager(this, 4));
         gridView.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1f));

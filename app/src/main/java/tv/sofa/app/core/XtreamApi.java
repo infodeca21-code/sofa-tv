@@ -121,8 +121,10 @@ public final class XtreamApi {
                     JSONObject e = arr.getJSONObject(i);
                     String id = e.optString("id");
                     String ext = e.optString("container_extension", "mp4");
-                    String title = "T" + season + " · " + e.optString("title", "Ep " + e.optString("episode_num"));
-                    out.add(new Item(title, "", season, base + "/series/" + u + "/" + p + "/" + id + "." + ext, "", Item.Kind.SERIES));
+                    String num = e.optString("episode_num");
+                    String t = e.optString("title", "Episodio " + num);
+                    String name = (num.isEmpty() ? "" : num + ". ") + t;
+                    out.add(new Item(name, "", "Temporada " + season, base + "/series/" + u + "/" + p + "/" + id + "." + ext, "", Item.Kind.SERIES));
                 }
             }
         } catch (JSONException | UnsupportedEncodingException ignored) {}
