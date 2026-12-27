@@ -54,6 +54,7 @@ public final class HomeActivity extends Activity {
 
     /** Navegación con el mando entre las tres columnas, para que izquierda/derecha no se salgan. */
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        try {
         if (e.getAction() == KeyEvent.ACTION_DOWN && sectionsView != null) {
             int k = e.getKeyCode();
             View f = getCurrentFocus();
@@ -95,6 +96,7 @@ public final class HomeActivity extends Activity {
                 }
             }
         }
+        } catch (Throwable t) { if (app != null) app.logError("nav", t); return true; }
         return super.dispatchKeyEvent(e);
     }
 
@@ -121,8 +123,10 @@ public final class HomeActivity extends Activity {
         if (vh != null) { vh.itemView.requestFocus(); return; }
         rv.scrollToPosition(to);   // fuerza el dibujado del destino
         rv.post(() -> {
-            RecyclerView.ViewHolder v2 = rv.findViewHolderForAdapterPosition(to);
-            if (v2 != null) v2.itemView.requestFocus();
+            try {
+                RecyclerView.ViewHolder v2 = rv.findViewHolderForAdapterPosition(to);
+                if (v2 != null) v2.itemView.requestFocus();
+            } catch (Throwable t) { if (app != null) app.logError("moveFocus", t); }
         });
     }
 
@@ -377,8 +381,14 @@ public final class HomeActivity extends Activity {
     }
 
     private void showGroup(int index) {
-        List<Item> items = app.repo.current().part(section).get(groupNames.get(index));
-        gridView.setAdapter(new Cards(items, this::play, posterGrid).onLong(this::addToFavorites));
+        try {
+            final List<Item> items = app.repo.current().part(section).get(groupNames.get(index));
+            final boolean poster = posterGrid;
+            gridView.post(() -> {
+                try { gridView.setAdapter(items == null ? null : new Cards(items, this::play, poster).onLong(this::addToFavorites)); }
+                catch (Throwable t) { app.logError("showGroup", t); }
+            });
+        } catch (Throwable t) { app.logError("showGroup", t); }
     }
 
     private void addToFavorites(Item it) {

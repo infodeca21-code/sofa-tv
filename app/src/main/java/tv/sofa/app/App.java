@@ -27,5 +27,15 @@ public final class App extends Application {
         Agent.value = store.userAgent();
     }
 
+    public void logError(String where, Throwable e) {
+        try {
+            java.io.StringWriter sw = new java.io.StringWriter();
+            e.printStackTrace(new java.io.PrintWriter(sw));
+            java.io.FileOutputStream o = new java.io.FileOutputStream(new java.io.File(getFilesDir(), "last_crash.txt"));
+            o.write(("v" + BuildConfig.VERSION_NAME + " [" + where + "]\n" + sw).getBytes("UTF-8"));
+            o.close();
+        } catch (Exception ignored) {}
+    }
+
     public static App get(android.content.Context c) { return (App) c.getApplicationContext(); }
 }
