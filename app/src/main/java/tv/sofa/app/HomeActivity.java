@@ -199,8 +199,12 @@ public final class HomeActivity extends Activity {
         boolean vpn = app.vpn.anyVpnActive();
         refreshVpnButton(vpn, false);
         Slot want = Slot.choose(app.store.mode(), vpn, app.store.hasList(Slot.NORMAL), app.store.hasList(Slot.VPN));
-        if (app.repo.current() == null || app.repo.currentSlot() != want) chooseListForVpn(vpn);
+        if (app.repo.current() == null || app.repo.currentSlot() != want) { chooseListForVpn(vpn); return; }
         // Si la lista correcta ya está cargada, no reconstruimos: así conserva dónde estabas.
+        // Excepción: si acabas de ver algo y la fila «Continuar viendo» aún no está, la añadimos.
+        boolean hasCont = SECTION_LABELS.contains("Continuar viendo");
+        boolean wantCont = !app.store.recents().isEmpty();
+        if (hasCont != wantCont && app.repo.current() != null) reloadSections();
     }
 
     // ---------- Interfaz ----------
@@ -320,7 +324,7 @@ public final class HomeActivity extends Activity {
         if (c == null) return;
         status.setVisibility(View.GONE);
         SECTIONS.clear(); SECTION_LABELS.clear();
-        if (!app.store.recents().isEmpty()) { SECTIONS.add(null); SECTION_LABELS.add("Continuar"); }
+        if (!app.store.recents().isEmpty()) { SECTIONS.add(null); SECTION_LABELS.add("Continuar viendo"); }
         addSection(c, Catalog.Part.LIVE, getString(R.string.live));
         addSection(c, Catalog.Part.SPORTS, getString(R.string.sports));
         addSection(c, Catalog.Part.MOVIES, getString(R.string.movies));
@@ -340,7 +344,7 @@ public final class HomeActivity extends Activity {
     }
 
     private String sectionIcon(String label) {
-        if (label.equals("Continuar")) return "\u25B6";
+        if (label.equals("Continuar viendo")) return "\u25B6";
         if (label.equals(getString(R.string.live))) return "\uD83D\uDCFA";
         if (label.equals(getString(R.string.sports))) return "\u26BD";
         if (label.equals(getString(R.string.movies))) return "\uD83C\uDFAC";
@@ -358,7 +362,7 @@ public final class HomeActivity extends Activity {
     private void onSection(int index) {
         String label = SECTION_LABELS.get(index);
         if (label.equals(getString(R.string.search))) { startActivity(new Intent(this, SearchActivity.class)); return; }
-        if (label.equals("Continuar")) { showRecents(); return; }
+        if (label.equals("Continuar viendo")) { showRecents(); return; }
         if (label.equals(getString(R.string.favorites))) { showFavorites(); return; }
         Catalog.Part part = SECTIONS.get(index);
         if (part == Catalog.Part.ADULT && !adultUnlocked) {
@@ -453,7 +457,28 @@ public final class HomeActivity extends Activity {
             Item it = c == null ? null : c.find(f.name, f.tvgId, f.kind);
             items.add(it != null ? it : new Item(f.name + "  (no está en esta lista)", f.logo, "", "", f.tvgId, f.kind));
         }
-        gridView.setAdapter(new Cards(items, this::play));
+        gridView.setAdapter(new Cards(items, this::play).onLong(it -> confirmRemoveFav(folder, it)));
+    }
+
+    /** Mantener pulsado OK sobre un favorito: preguntar si se quita. */
+    private void confirmRemoveFav(tv.sofa.app.core.Favorites.Folder folder, Item it) {
+        final String shown = it.name.replace("  (no está en esta lista)", "");
+        new android.app.AlertDialog.Builder(this).setTitle("Favoritos")
+                .setMessage("¿Quitar «" + shown + "» de " + folder.name + "?")
+                .setPositiveButton("Quitar", (d, w) -> {
+                    tv.sofa.app.core.Favorites favs = app.store.favorites();
+                    tv.sofa.app.core.Favorites.Folder f = null;
+                    for (tv.sofa.app.core.Favorites.Folder x : favs.folders)
+                        if (x.name.equalsIgnoreCase(folder.name)) { f = x; break; }
+                    if (f != null) {
+                        final String target = tv.sofa.app.core.Text.norm(shown);
+                        f.favs.removeIf(fav -> fav.kind == it.kind && tv.sofa.app.core.Text.norm(fav.name).equals(target));
+                        if (f.favs.isEmpty()) favs.folders.remove(f);
+                        app.store.saveFavorites(favs);
+                    }
+                    Toast.makeText(this, "Quitado de favoritos", Toast.LENGTH_SHORT).show();
+                    showFavorites();
+                }).setNegativeButton("Cancelar", null).show();
     }
 
     private void play(Item it) {

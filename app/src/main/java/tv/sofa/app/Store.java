@@ -128,6 +128,8 @@ public final class Store {
 
     public void addRecent(tv.sofa.app.core.Item it) {
         if (it.url == null || it.url.isEmpty()) return;
+        // «Continuar viendo» es solo para pelis y series, no para canales en directo.
+        if (it.kind != tv.sofa.app.core.Item.Kind.MOVIE && it.kind != tv.sofa.app.core.Item.Kind.SERIES) return;
         try {
             org.json.JSONArray old = new org.json.JSONArray(p.getString("recents", "[]"));
             org.json.JSONArray out = new org.json.JSONArray();

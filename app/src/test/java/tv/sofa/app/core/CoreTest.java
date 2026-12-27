@@ -180,8 +180,8 @@ public class CoreTest {
         cat.put("ES - PELÍCULAS TERROR", java.util.Arrays.asList(movie("c"), movie("a")));   // «a» duplicada
         cat.put("ES - COMEDIA", java.util.Arrays.asList(movie("d")));
         java.util.Map<String, java.util.List<Item>> g = Genres.group(cat);
-        // Géneros primero (Comedia, Terror), luego años
-        assertEquals("[Terror, Comedia, Año 2026]", g.keySet().toString());
+        // Años primero (2026 arriba), luego géneros
+        assertEquals("[Año 2026, Terror, Comedia]", g.keySet().toString());
         assertEquals(2, g.get("Terror").size());   // c y a (sin duplicar con 2026)
         assertEquals(2, g.get("Año 2026").size());
     }

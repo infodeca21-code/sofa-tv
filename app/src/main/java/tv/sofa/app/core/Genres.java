@@ -41,7 +41,7 @@ public final class Genres {
         return "Otras";
     }
 
-    /** Agrupa por género. Ordena: géneros fijos, luego años (desc), luego «Otras». Sin duplicados. */
+    /** Agrupa por género. Ordena: años (desc, 2026 primero), luego géneros fijos, luego «Otras». Sin duplicados. */
     public static Map<String, List<Item>> group(Map<String, List<Item>> byCategory) {
         Map<String, List<Item>> acc = new LinkedHashMap<>();
         Map<String, java.util.Set<String>> seen = new LinkedHashMap<>();
@@ -52,12 +52,12 @@ public final class Genres {
             java.util.Set<String> urls = seen.get(g);
             for (Item it : e.getValue()) if (it.url != null && urls.add(it.url)) list.add(it);
         }
-        // Orden final
+        // Orden final: primero los años en orden descendente (2026 arriba), luego géneros, luego «Otras».
         Map<String, List<Item>> out = new LinkedHashMap<>();
-        for (String[] r : RULES) if (acc.containsKey(r[0])) out.put(r[0], acc.get(r[0]));
         TreeSet<Integer> years = new TreeSet<>(java.util.Collections.reverseOrder());
         for (String k : acc.keySet()) if (k.startsWith("Año ")) try { years.add(Integer.parseInt(k.substring(4))); } catch (Exception ignored) {}
         for (int y : years) out.put("Año " + y, acc.get("Año " + y));
+        for (String[] r : RULES) if (acc.containsKey(r[0])) out.put(r[0], acc.get(r[0]));
         if (acc.containsKey("Otras")) out.put("Otras", acc.get("Otras"));
         return out;
     }
