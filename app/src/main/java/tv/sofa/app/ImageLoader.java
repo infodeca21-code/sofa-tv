@@ -38,6 +38,8 @@ final class ImageLoader {
         });
     }
 
+    private static final int TARGET = 512;   // alto/ancho objetivo de la carátula
+
     private static Bitmap fetch(String url) {
         HttpURLConnection c = null;
         try {
@@ -45,10 +47,22 @@ final class ImageLoader {
             c.setConnectTimeout(8000); c.setReadTimeout(8000);
             c.setRequestProperty("User-Agent", Agent.value);
             if (c.getResponseCode() != 200) return null;
+            byte[] data;
+            try (InputStream in = c.getInputStream()) {
+                java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192]; int n;
+                while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+                data = b.toByteArray();
+            }
             BitmapFactory.Options o = new BitmapFactory.Options();
-            o.inSampleSize = 1;
-            try (InputStream in = c.getInputStream()) { return BitmapFactory.decodeStream(in, null, o); }
-        } catch (Exception e) {
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(data, 0, data.length, o);
+            int sample = 1;
+            while (o.outWidth / (sample * 2) >= TARGET || o.outHeight / (sample * 2) >= TARGET) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            return BitmapFactory.decodeByteArray(data, 0, data.length, o);
+        } catch (Throwable e) {   // incluye OutOfMemoryError
             return null;
         } finally {
             if (c != null) c.disconnect();

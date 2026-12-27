@@ -97,9 +97,47 @@ public final class Store {
 
     private static String safe(String s) { return s.replaceAll("[^A-Za-z0-9 ._·-]", "_"); }
 
+    // --- Último error (diagnóstico) ---
+    public String lastCrash() {
+        java.io.File f = new java.io.File(ctx.getFilesDir(), "last_crash.txt");
+        if (!f.exists()) return "";
+        try (java.io.FileInputStream in = new java.io.FileInputStream(f)) {
+            byte[] b = new byte[(int) f.length()];
+            int n = 0, r; while (n < b.length && (r = in.read(b, n, b.length - n)) > 0) n += r;
+            return new String(b, 0, n, java.nio.charset.StandardCharsets.UTF_8);
+        } catch (Exception e) { return ""; }
+    }
+
     // --- Identificador (User-Agent) ---
     public String userAgent() { return p.getString("ua", Agent.DEFAULT); }
     public void setUserAgent(String ua) { p.edit().putString("ua", ua.trim().isEmpty() ? Agent.DEFAULT : ua.trim()).apply(); }
+
+    // --- Continuar viendo (recientes) ---
+    public java.util.List<tv.sofa.app.core.Item> recents() {
+        java.util.List<tv.sofa.app.core.Item> out = new java.util.ArrayList<>();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(p.getString("recents", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.getJSONObject(i);
+                out.add(new tv.sofa.app.core.Item(o.getString("n"), o.optString("l"), "", o.optString("u"), "",
+                        tv.sofa.app.core.Item.Kind.valueOf(o.getString("k"))));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    public void addRecent(tv.sofa.app.core.Item it) {
+        if (it.url == null || it.url.isEmpty()) return;
+        try {
+            org.json.JSONArray old = new org.json.JSONArray(p.getString("recents", "[]"));
+            org.json.JSONArray out = new org.json.JSONArray();
+            out.put(new org.json.JSONObject().put("n", it.name).put("u", it.url).put("l", it.logo).put("k", it.kind.name()));
+            for (int i = 0; i < old.length() && out.length() < 20; i++) {
+                if (!old.getJSONObject(i).optString("u").equals(it.url)) out.put(old.getJSONObject(i));
+            }
+            p.edit().putString("recents", out.toString()).apply();
+        } catch (Exception ignored) {}
+    }
 
     // --- Favoritos ---
     public Favorites favorites() { return Favorites.fromJson(p.getString("favs", "[]")); }

@@ -53,10 +53,34 @@ public final class SearchActivity extends Activity {
                 if (c == null || q.length() < 2) { grid.setAdapter(null); empty.setText(""); return; }
                 List<Item> res = c.search(q, 120);
                 empty.setText(res.isEmpty() ? "Nada que coincida con «" + q + "»" : "");
-                grid.setAdapter(new Cards(res, SearchActivity.this::pick));
+                grid.setAdapter(new Cards(res, SearchActivity.this::pick).onLong(SearchActivity.this::addFav));
             }
         });
         box.requestFocus();
+    }
+
+    private void addFav(Item it) {
+        final tv.sofa.app.core.Favorites favs = App.get(this).store.favorites();
+        final java.util.List<String> names = new java.util.ArrayList<>();
+        for (tv.sofa.app.core.Favorites.Folder f : favs.folders) names.add(f.name);
+        names.add("+ Nueva carpeta");
+        new android.app.AlertDialog.Builder(this).setTitle("Guardar \u00ab" + it.name + "\u00bb en")
+                .setItems(names.toArray(new String[0]), (d, w) -> {
+                    if (w == names.size() - 1) {
+                        final android.widget.EditText in = new android.widget.EditText(this);
+                        in.setHint("Nombre de la carpeta");
+                        new android.app.AlertDialog.Builder(this).setTitle("Nueva carpeta").setView(in)
+                                .setPositiveButton("Crear", (d2, w2) -> {
+                                    String name = in.getText().toString().trim();
+                                    if (name.isEmpty()) return;
+                                    favs.add(favs.folder(name), it); App.get(this).store.saveFavorites(favs);
+                                    android.widget.Toast.makeText(this, "Guardado en " + name, android.widget.Toast.LENGTH_SHORT).show();
+                                }).setNegativeButton("Cancelar", null).show();
+                        return;
+                    }
+                    favs.add(favs.folder(names.get(w)), it); App.get(this).store.saveFavorites(favs);
+                    android.widget.Toast.makeText(this, "Guardado en " + names.get(w), android.widget.Toast.LENGTH_SHORT).show();
+                }).show();
     }
 
     private void pick(Item it) {

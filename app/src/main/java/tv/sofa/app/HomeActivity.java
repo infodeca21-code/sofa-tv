@@ -76,14 +76,22 @@ public final class HomeActivity extends Activity {
                 }
             } else if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
                 RecyclerView pane = in(gridView, f) ? gridView : in(groupsView, f) ? groupsView : in(sectionsView, f) ? sectionsView : null;
-                if (pane != null && pane.getAdapter() != null) {
+                if (pane != null) {
+                    // Estando en una columna, arriba/abajo SIEMPRE se gestionan aquí: nunca se sale.
+                    if (pane.getAdapter() == null || pane.getAdapter().getItemCount() == 0) return true;
                     int span = pane == gridView ? 4 : 1;
                     int count = pane.getAdapter().getItemCount();
                     int pos = adapterPos(pane, f);
-                    if (pos != RecyclerView.NO_POSITION) {
-                        if (k == KeyEvent.KEYCODE_DPAD_UP && pos < span) { if (vpnBtn != null) vpnBtn.requestFocus(); return true; }
-                        if (k == KeyEvent.KEYCODE_DPAD_DOWN && pos + span >= count) return true;   // borde inferior: no salir
+                    if (pos == RecyclerView.NO_POSITION) { focus(pane); return true; }
+                    if (k == KeyEvent.KEYCODE_DPAD_UP) {
+                        int t = pos - span;
+                        if (t < 0) { if (vpnBtn != null) vpnBtn.requestFocus(); }
+                        else moveFocus(pane, t);
+                    } else {
+                        int t = pos + span;
+                        if (t < count) moveFocus(pane, t);
                     }
+                    return true;
                 }
             }
         }
@@ -105,6 +113,17 @@ public final class HomeActivity extends Activity {
         if (child != null) { child.requestFocus(); return; }
         if (rv.getChildCount() > 0) rv.getChildAt(0).requestFocus();
         else rv.requestFocus();
+    }
+
+    /** Mueve el foco a una posición, con scroll, aunque aún no esté dibujada (evita que se salga). */
+    private void moveFocus(RecyclerView rv, int to) {
+        RecyclerView.ViewHolder vh = rv.findViewHolderForAdapterPosition(to);
+        if (vh != null) { vh.itemView.requestFocus(); return; }
+        rv.scrollToPosition(to);   // fuerza el dibujado del destino
+        rv.post(() -> {
+            RecyclerView.ViewHolder v2 = rv.findViewHolderForAdapterPosition(to);
+            if (v2 != null) v2.itemView.requestFocus();
+        });
     }
 
     private int adapterPos(RecyclerView rv, View focused) {
@@ -160,6 +179,15 @@ public final class HomeActivity extends Activity {
         }
     }
 
+    @Override public void onBackPressed() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Salir")
+                .setMessage("¿Desea salir de Sofá TV?")
+                .setPositiveButton("Sí", (d, w) -> finish())
+                .setNegativeButton("No", null)
+                .show();
+    }
+
     @Override protected void onResume() {
         super.onResume();
         boolean vpn = app.vpn.anyVpnActive();
@@ -183,6 +211,7 @@ public final class HomeActivity extends Activity {
         logo.setText("Sofá TV"); logo.setTextColor(0xFFFFB545); logo.setTextSize(24);
         logo.setTypeface(null, android.graphics.Typeface.BOLD);
         LinearLayout.LayoutParams grow = new LinearLayout.LayoutParams(0, -2, 1f);
+        logo.append("  v" + BuildConfig.VERSION_NAME);
         listTag = new TextView(this); listTag.setTextColor(0xFFAAB4C5); listTag.setTextSize(15);
         listTag.setPadding(24, 0, 0, 0);
         vpnBtn = chip("VPN");
@@ -285,6 +314,7 @@ public final class HomeActivity extends Activity {
         if (c == null) return;
         status.setVisibility(View.GONE);
         SECTIONS.clear(); SECTION_LABELS.clear();
+        if (!app.store.recents().isEmpty()) { SECTIONS.add(null); SECTION_LABELS.add("Continuar"); }
         addSection(c, Catalog.Part.LIVE, getString(R.string.live));
         addSection(c, Catalog.Part.SPORTS, getString(R.string.sports));
         addSection(c, Catalog.Part.MOVIES, getString(R.string.movies));
@@ -304,6 +334,7 @@ public final class HomeActivity extends Activity {
     }
 
     private String sectionIcon(String label) {
+        if (label.equals("Continuar")) return "\u25B6";
         if (label.equals(getString(R.string.live))) return "\uD83D\uDCFA";
         if (label.equals(getString(R.string.sports))) return "\u26BD";
         if (label.equals(getString(R.string.movies))) return "\uD83C\uDFAC";
@@ -321,6 +352,7 @@ public final class HomeActivity extends Activity {
     private void onSection(int index) {
         String label = SECTION_LABELS.get(index);
         if (label.equals(getString(R.string.search))) { startActivity(new Intent(this, SearchActivity.class)); return; }
+        if (label.equals("Continuar")) { showRecents(); return; }
         if (label.equals(getString(R.string.favorites))) { showFavorites(); return; }
         Catalog.Part part = SECTIONS.get(index);
         if (part == Catalog.Part.ADULT && !adultUnlocked) {
@@ -375,6 +407,15 @@ public final class HomeActivity extends Activity {
                 }).setNegativeButton("Cancelar", null).show();
     }
 
+    private void showRecents() {
+        section = null; posterGrid = false;
+        groupsView.setAdapter(null);
+        java.util.List<Item> rec = app.store.recents();
+        if (rec.isEmpty()) { showStatus("Aún no has visto nada."); return; }
+        status.setVisibility(View.GONE);
+        gridView.setAdapter(new Cards(rec, this::play).onLong(this::addToFavorites));
+    }
+
     private void showFavorites() {
         section = null;
         tv.sofa.app.core.Favorites favs = app.store.favorites();
@@ -407,6 +448,7 @@ public final class HomeActivity extends Activity {
             Toast.makeText(this, "Este contenido no está en la lista activa", Toast.LENGTH_SHORT).show();
             return;
         }
+        app.store.addRecent(it);
         if (it.kind == Item.Kind.MOVIE || it.kind == Item.Kind.SERIES) {
             startActivity(new Intent(this, DetailActivity.class)
                     .putExtra(DetailActivity.URL, it.url).putExtra(DetailActivity.TITLE, it.name)

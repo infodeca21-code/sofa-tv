@@ -70,6 +70,14 @@ public final class SettingsActivity extends Activity {
         item(app.store.hasPin() ? "Cambiar el PIN" : "Crear el PIN", "Controla el acceso a la sección Adultos",
                 () -> PinDialog.change(this, app.store));
         item("Reclasificar categorías", "Marca o quita categorías como adultos o deportes", this::manageCategories);
+
+        header2("Diagnóstico");
+        item("Ver último error", "Si la app se cierra sola, aquí sale el motivo", () -> {
+            String c = app.store.lastCrash();
+            new AlertDialog.Builder(this).setTitle("Último error")
+                    .setMessage(c.isEmpty() ? "No hay errores registrados." : c)
+                    .setPositiveButton("Cerrar", null).show();
+        });
     }
 
     private String estado() {
