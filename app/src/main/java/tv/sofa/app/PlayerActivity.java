@@ -20,11 +20,19 @@ import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
+import androidx.media3.datasource.DataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
+import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
+
+import android.content.Context;
+import java.io.File;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +49,19 @@ public final class PlayerActivity extends Activity {
     private long startAtMs;           // dónde arrancar tras preguntar
     private long lastPos;             // última posición conocida (para reintentos)
     private int retries;
+
+    // Caché en disco compartida (una sola por proceso). Guarda lo descargado y lo que va por delante,
+    // así los streams a tirones se cortan mucho menos y al reconectar no se vuelve a bajar lo mismo.
+    private static SimpleCache DISK_CACHE;
+    private static synchronized SimpleCache diskCache(Context c) {
+        if (DISK_CACHE == null) {
+            File dir = new File(c.getCacheDir(), "media");
+            DISK_CACHE = new SimpleCache(dir,
+                    new LeastRecentlyUsedCacheEvictor(512L * 1024 * 1024),   // 512 MB máx
+                    new StandaloneDatabaseProvider(c.getApplicationContext()));
+        }
+        return DISK_CACHE;
+    }
 
     private final Handler ticker = new Handler(Looper.getMainLooper());
     private final Runnable saveTick = new Runnable() {
@@ -101,12 +122,22 @@ public final class PlayerActivity extends Activity {
                 .setConnectTimeoutMs(15000)
                 .setReadTimeoutMs(15000)
                 .setKeepPostFor302Redirects(true);
+        // Pelis/series: envolvemos la red en una caché de disco. Directo: red directa (no tiene sentido cachear).
+        DataSource.Factory source = http;
+        if (resumable) {
+            try {
+                source = new CacheDataSource.Factory()
+                        .setCache(diskCache(this))
+                        .setUpstreamDataSourceFactory(http)
+                        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR);
+            } catch (Throwable t) { source = http; app().logError("cache", t); }
+        }
         // Búfer más holgado: menos microcortes en streams irregulares.
         DefaultLoadControl load = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(30000, 120000, 2500, 5000)
                 .build();
         player = new ExoPlayer.Builder(this)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(http))
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(source))
                 .setLoadControl(load)
                 .build();
         Agent.playing = true;
