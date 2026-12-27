@@ -53,10 +53,20 @@ public final class SearchActivity extends Activity {
                 if (c == null || q.length() < 2) { grid.setAdapter(null); empty.setText(""); return; }
                 List<Item> res = c.search(q, 120);
                 empty.setText(res.isEmpty() ? "Nada que coincida con «" + q + "»" : "");
-                grid.setAdapter(new Cards(res, this2 -> startActivity(new Intent(SearchActivity.this, PlayerActivity.class)
-                        .putExtra(PlayerActivity.URL, this2.url).putExtra(PlayerActivity.TITLE, this2.name))));
+                grid.setAdapter(new Cards(res, SearchActivity.this::pick));
             }
         });
         box.requestFocus();
+    }
+
+    private void pick(Item it) {
+        if (it.kind == Item.Kind.MOVIE || it.kind == Item.Kind.SERIES) {
+            startActivity(new Intent(this, DetailActivity.class)
+                    .putExtra(DetailActivity.URL, it.url).putExtra(DetailActivity.TITLE, it.name)
+                    .putExtra(DetailActivity.LOGO, it.logo).putExtra(DetailActivity.KIND, it.kind.name()));
+        } else {
+            startActivity(new Intent(this, PlayerActivity.class)
+                    .putExtra(PlayerActivity.URL, it.url).putExtra(PlayerActivity.TITLE, it.name));
+        }
     }
 }

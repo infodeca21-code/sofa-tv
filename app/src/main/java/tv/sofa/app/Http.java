@@ -14,7 +14,8 @@ final class Http {
         c.setConnectTimeout(12000); c.setReadTimeout(12000);
         c.setRequestProperty("User-Agent", Agent.value);
         c.setInstanceFollowRedirects(true);
-        if (c.getResponseCode() != 200) throw new IllegalStateException("http " + c.getResponseCode());
+        int code = c.getResponseCode();
+        if (code != 200) throw new IllegalStateException("http_" + code + "_" + new URL(url).getHost());
         try (InputStream in = c.getInputStream()) {
             java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[8192]; int n;

@@ -70,6 +70,9 @@ public final class HomeActivity extends Activity {
                 if (in(sectionsView, f)) { focus(groupsView); return true; }
                 else if (in(groupsView, f) && gridView.getAdapter() != null && gridView.getAdapter().getItemCount() > 0) {
                     focus(gridView); return true;
+                } else if (in(gridView, f) && gridView.getAdapter() != null) {
+                    int pos = adapterPos(gridView, f), count = gridView.getAdapter().getItemCount();
+                    if (pos != RecyclerView.NO_POSITION && (pos + 1 >= count || (pos + 1) % 4 == 0)) return true;   // borde derecho: no salir
                 }
             } else if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
                 RecyclerView pane = in(gridView, f) ? gridView : in(groupsView, f) ? groupsView : in(sectionsView, f) ? sectionsView : null;

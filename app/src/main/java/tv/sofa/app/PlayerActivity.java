@@ -64,7 +64,12 @@ public final class PlayerActivity extends Activity {
         view.setPlayer(player);
         player.addListener(new Player.Listener() {
             @Override public void onPlayerError(PlaybackException e) {
-                error.setText("No se puede reproducir «" + title + "».\nSi usas VPN, prueba a cambiarla o apagarla; puede que el proveedor bloquee ese servidor.");
+                String extra = "";
+                Throwable cause = e.getCause();
+                if (cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+                    extra = " (error " + ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) cause).responseCode + ")";
+                }
+                error.setText("No se puede reproducir «" + title + "»" + extra + ".\nSi usas VPN: prueba a cambiar de país en Surfshark; el proveedor puede bloquear algunas IP de VPN.");
                 error.setVisibility(View.VISIBLE);
             }
         });

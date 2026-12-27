@@ -109,7 +109,11 @@ public final class Repo {
     private static String friendly(Exception e) {
         String m = e.getMessage() == null ? "" : e.getMessage();
         if (m.equals("sin_lista")) return "Esta lista aún no está configurada.";
-        if (m.startsWith("http_")) return "El proveedor respondió con un error (" + m.substring(5) + "). Revisa usuario/contraseña, o que la cuenta no esté abierta en otro sitio.";
+        if (m.startsWith("http_")) {
+            String[] parts = m.substring(5).split("_", 2);
+            String host = parts.length > 1 ? parts[1] : "";
+            return "El servidor " + host + " respondió con un error (" + parts[0] + "). Con VPN activa suele ser que esa lista no acepta la VPN; prueba a cambiar de país en Surfshark o usa la otra lista.";
+        }
         return "No se ha podido descargar la lista. Comprueba la conexión.";
     }
 }
