@@ -189,6 +189,8 @@ public final class PlayerActivity extends Activity {
         if (authHeader != null && !authHeader.isEmpty()) headers.put("Authorization", authHeader);
         OkHttpDataSource.Factory ok = new OkHttpDataSource.Factory(client).setUserAgent(Agent.value);
         if (!headers.isEmpty()) ok.setDefaultRequestProperties(headers);
+        // Jellyfin (local, por IP/http): OkHttp directo. Cronet a veces falla con servidores locales.
+        if (authHeader != null && !authHeader.isEmpty()) return ok;
         try {
             org.chromium.net.CronetEngine engine = new org.chromium.net.CronetEngine.Builder(getApplicationContext())
                     .enableHttp2(true).enableQuic(true).build();
@@ -298,12 +300,16 @@ public final class PlayerActivity extends Activity {
             }, 1500);
             return;
         }
-        String extra = "";
-        Throwable cause = e.getCause();
-        if (cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
-            extra = " (error " + ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) cause).responseCode + ")";
-        } else if (cause != null) {
-            extra = " (" + cause.getClass().getSimpleName() + ")";
+        app().logError("play", e);
+        // Causa más profunda, para ver el motivo real (código HTTP, cleartext, conexión…).
+        Throwable root = e;
+        while (root.getCause() != null) root = root.getCause();
+        String extra;
+        if (root instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
+            extra = " (error " + ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) root).responseCode + ")";
+        } else {
+            String m = root.getMessage();
+            extra = " (" + root.getClass().getSimpleName() + (m != null ? ": " + (m.length() > 90 ? m.substring(0, 90) : m) : "") + ")";
         }
         boolean jf = url != null && url.contains("/Videos/");
         if (jf) {
