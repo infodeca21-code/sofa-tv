@@ -23,6 +23,7 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
@@ -187,10 +188,16 @@ public final class PlayerActivity extends Activity {
                 .build();
         java.util.Map<String, String> headers = new java.util.HashMap<>();
         if (authHeader != null && !authHeader.isEmpty()) headers.put("Authorization", authHeader);
+        // Jellyfin (local): motor HTTP estándar de media3, que trata bien el archivo y los rangos.
+        if (!headers.isEmpty()) {
+            return new DefaultHttpDataSource.Factory()
+                    .setUserAgent(Agent.value)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(15000)
+                    .setReadTimeoutMs(30000)
+                    .setDefaultRequestProperties(headers);
+        }
         OkHttpDataSource.Factory ok = new OkHttpDataSource.Factory(client).setUserAgent(Agent.value);
-        if (!headers.isEmpty()) ok.setDefaultRequestProperties(headers);
-        // Jellyfin (local, por IP/http): OkHttp directo. Cronet a veces falla con servidores locales.
-        if (authHeader != null && !authHeader.isEmpty()) return ok;
         try {
             org.chromium.net.CronetEngine engine = new org.chromium.net.CronetEngine.Builder(getApplicationContext())
                     .enableHttp2(true).enableQuic(true).build();
@@ -272,9 +279,11 @@ public final class PlayerActivity extends Activity {
      */
     private void onEnded() {
         if (player == null) return;
+        boolean jf = authHeader != null && !authHeader.isEmpty();
         long pos = player.getCurrentPosition(), dur = player.getDuration();
         boolean reallyEnded = dur <= 0 || pos >= dur - 20000;
-        if (resumable && !reallyEnded && pos > lastReconnectPos + 1000) {
+        // La reconexión por «fin falso» es solo para el IPTV (corte del servidor). Jellyfin es local.
+        if (!jf && resumable && !reallyEnded && pos > lastReconnectPos + 1000) {
             lastReconnectPos = pos;
             player.seekTo(pos);
             player.prepare();
@@ -287,8 +296,9 @@ public final class PlayerActivity extends Activity {
 
     /** Ante un corte, reintenta unas cuantas veces retomando por donde iba antes de rendirse. */
     private void handleError(PlaybackException e) {
+        boolean jfr = authHeader != null && !authHeader.isEmpty();
         long at = player != null ? Math.max(lastPos, player.getCurrentPosition()) : lastPos;
-        if (retries < 4) {
+        if (!jfr && retries < 4) {
             retries++;
             if (retries >= 2) {   // el primer reintento es silencioso para que no parpadee
                 error.setText("Se ha cortado la emisión. Reconectando… (" + retries + "/4)");
