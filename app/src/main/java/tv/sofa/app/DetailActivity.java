@@ -97,9 +97,11 @@ public final class DetailActivity extends Activity {
         if (kind == Item.Kind.MOVIE) {
             play.setText("▶  Reproducir");
             final String streamUrl = resolveUrl(url);
+            final String auth = jelly ? Jellyfin.authHeader(App.get(this).store.jfToken()) : null;
             play.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)
                     .putExtra(PlayerActivity.URL, streamUrl).putExtra(PlayerActivity.TITLE, title)
-                    .putExtra(PlayerActivity.RESUMABLE, true)));
+                    .putExtra(PlayerActivity.RESUMABLE, true)
+                    .putExtra(PlayerActivity.AUTH, auth)));
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2); pp.topMargin = 20;
             info.addView(play, pp);
             play.requestFocus();
@@ -154,9 +156,11 @@ public final class DetailActivity extends Activity {
     }
 
     private void playEpisode(Item it) {
+        String auth = (it.url != null && it.url.startsWith("jf:")) ? Jellyfin.authHeader(App.get(this).store.jfToken()) : null;
         Intent in = new Intent(this, PlayerActivity.class)
                 .putExtra(PlayerActivity.URL, resolveUrl(it.url)).putExtra(PlayerActivity.TITLE, it.name)
-                .putExtra(PlayerActivity.RESUMABLE, true);
+                .putExtra(PlayerActivity.RESUMABLE, true)
+                .putExtra(PlayerActivity.AUTH, auth);
         if (currentEpisodes != null) {
             int idx = currentEpisodes.indexOf(it);
             String[] urls = new String[currentEpisodes.size()];

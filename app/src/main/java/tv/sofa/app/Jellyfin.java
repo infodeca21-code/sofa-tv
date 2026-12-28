@@ -23,6 +23,11 @@ final class Jellyfin {
 
     private Jellyfin() {}
 
+    /** Cabecera de autorización de Jellyfin con el token (la que piden las versiones nuevas). */
+    static String authHeader(String token) {
+        return "MediaBrowser Token=\"" + token + "\", Client=\"SofaTV\", Device=\"AndroidTV\", DeviceId=\"sofatv\", Version=\"1.0\"";
+    }
+
     static String normHost(String host) {
         host = host == null ? "" : host.trim();
         if (host.isEmpty()) return "";
@@ -112,7 +117,7 @@ final class Jellyfin {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(10000); c.setReadTimeout(20000);
         // Token por cabecera: las versiones nuevas de Jellyfin ya no aceptan api_key por URL.
-        String auth = "MediaBrowser Token=\"" + token + "\", Client=\"SofaTV\", Device=\"AndroidTV\", DeviceId=\"sofatv\", Version=\"1.0\"";
+        String auth = authHeader(token);
         c.setRequestProperty("Authorization", auth);
         c.setRequestProperty("X-Emby-Authorization", auth);
         c.setRequestProperty("X-Emby-Token", token);

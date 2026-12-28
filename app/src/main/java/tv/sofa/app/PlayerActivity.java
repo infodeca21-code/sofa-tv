@@ -49,6 +49,7 @@ import java.util.List;
 public final class PlayerActivity extends Activity {
     public static final String URL = "url", TITLE = "title", RESUMABLE = "resumable";
     public static final String EP_URLS = "ep_urls", EP_TITLES = "ep_titles", EP_INDEX = "ep_index";
+    public static final String AUTH = "auth";   // cabecera Authorization (Jellyfin)
 
     private ExoPlayer player;
     private PlayerView view;
@@ -63,6 +64,7 @@ public final class PlayerActivity extends Activity {
 
     private String[] epUrls, epTitles;   // episodios de la temporada (para «siguiente capítulo»)
     private int epIndex = -1;
+    private String authHeader;           // cabecera Authorization para Jellyfin (si aplica)
 
     private int resizeIdx = 0;
     private static final int[] RESIZE = {
@@ -138,6 +140,7 @@ public final class PlayerActivity extends Activity {
         epUrls = getIntent().getStringArrayExtra(EP_URLS);
         epTitles = getIntent().getStringArrayExtra(EP_TITLES);
         epIndex = getIntent().getIntExtra(EP_INDEX, -1);
+        authHeader = getIntent().getStringExtra(AUTH);
 
         view = new PlayerView(this);
         view.setBackgroundColor(0xFF000000);
@@ -182,13 +185,18 @@ public final class PlayerActivity extends Activity {
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .build();
+        java.util.Map<String, String> headers = new java.util.HashMap<>();
+        if (authHeader != null && !authHeader.isEmpty()) headers.put("Authorization", authHeader);
         OkHttpDataSource.Factory ok = new OkHttpDataSource.Factory(client).setUserAgent(Agent.value);
+        if (!headers.isEmpty()) ok.setDefaultRequestProperties(headers);
         try {
             org.chromium.net.CronetEngine engine = new org.chromium.net.CronetEngine.Builder(getApplicationContext())
                     .enableHttp2(true).enableQuic(true).build();
-            return new CronetDataSource.Factory(engine, java.util.concurrent.Executors.newSingleThreadExecutor())
+            CronetDataSource.Factory cf = new CronetDataSource.Factory(engine, java.util.concurrent.Executors.newSingleThreadExecutor())
                     .setUserAgent(Agent.value)
                     .setFallbackFactory(ok);   // si Cronet no puede con una petición, usa OkHttp
+            if (!headers.isEmpty()) cf.setDefaultRequestProperties(headers);
+            return cf;
         } catch (Throwable t) {
             app().logError("cronet", t);       // sin Cronet: solo OkHttp (igual de válido)
             return ok;
@@ -294,8 +302,15 @@ public final class PlayerActivity extends Activity {
         Throwable cause = e.getCause();
         if (cause instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) {
             extra = " (error " + ((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) cause).responseCode + ")";
+        } else if (cause != null) {
+            extra = " (" + cause.getClass().getSimpleName() + ")";
         }
-        error.setText("No se puede reproducir «" + title + "»" + extra + ".\nSi usas VPN: prueba a cambiar de país en Surfshark; el proveedor puede bloquear algunas IP de VPN.");
+        boolean jf = url != null && url.contains("/Videos/");
+        if (jf) {
+            error.setText("No se puede reproducir «" + title + "»" + extra + ".\nComprueba que estás en la red de Jarvis (o con la VPN) y que el formato del archivo es compatible.");
+        } else {
+            error.setText("No se puede reproducir «" + title + "»" + extra + ".\nSi usas VPN: prueba a cambiar de país en Surfshark; el proveedor puede bloquear algunas IP de VPN.");
+        }
         error.setVisibility(View.VISIBLE);
     }
 
