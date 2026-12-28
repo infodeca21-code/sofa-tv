@@ -204,7 +204,9 @@ public final class SettingsActivity extends Activity {
                             app.store.setJellyfin(Jellyfin.normHost(h), u, s[0], s[1]);
                             runOnUiThread(() -> { HomeActivity.needsRebuild = true; toast("Jellyfin conectado"); render(); reloadList(); });
                         } catch (Exception e) {
-                            runOnUiThread(() -> toast("No se pudo conectar. Revisa IP, usuario y contraseña."));
+                            app.logError("jellyfin", e);
+                            String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                            runOnUiThread(() -> toast("Jellyfin: " + msg));
                         }
                     }).start();
                 })
