@@ -225,9 +225,11 @@ public final class PlayerActivity extends Activity {
         // Motor de red robusto como 8K: Cronet (HTTP/2+QUIC) con OkHttp de reserva. Ambos reintentan
         // la conexión, así que cuando el servidor corta el stream (~10 min) se reabre con Range y sigue.
         DataSource.Factory http = buildHttp();
-        // Pelis/series: envolvemos la red en una caché de disco. Directo: red directa (no tiene sentido cachear).
+        // Caché de disco solo para pelis/series IPTV. Jellyfin (authHeader) va directo: sus streams
+        // suelen ir sin longitud fija (chunked) y la caché falla al abrirlos.
         DataSource.Factory source = http;
-        if (resumable) {
+        boolean useCache = resumable && (authHeader == null || authHeader.isEmpty());
+        if (useCache) {
             try {
                 source = new CacheDataSource.Factory()
                         .setCache(diskCache(this))
