@@ -34,6 +34,7 @@ public final class Repo {
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile Catalog current;
     private volatile Slot currentSlot;
+    private volatile List<Item> baseItems;   // lista IPTV sin Jellyfin, para reinyectar sin redescargar
 
     public Repo(Store store) { this.store = store; }
 
@@ -47,8 +48,34 @@ public final class Repo {
                 String url = store.listUrl(slot);
                 if (url.isEmpty()) throw new IllegalStateException("sin_lista");
                 List<Item> items = XtreamApi.looksXtream(url) ? fromApi(url) : fromM3u(slot, url, forceRefresh);
-                Catalog c = new Catalog(items, store.overrides("adult"), store.overrides("sports"));
+                baseItems = new ArrayList<>(items);
+                Catalog c = withExtras(items);
                 current = c; currentSlot = slot;
+                main.post(() -> cb.done(c, null));
+            } catch (Exception e) {
+                main.post(() -> cb.done(null, friendly(e)));
+            }
+        });
+    }
+
+    /** Añade los ítems de Jellyfin (si está configurado) a la lista IPTV y ordena. */
+    private Catalog withExtras(List<Item> baseList) {
+        List<Item> items = new ArrayList<>(baseList);
+        if (store.jfOn()) {
+            try { items.addAll(Jellyfin.catalog(store.jfHost(), store.jfToken(), store.jfUserId())); }
+            catch (Exception ignore) {}   // si Jellyfin no responde, seguimos con la lista IPTV
+        }
+        return new Catalog(items, store.overrides("adult"), store.overrides("sports"));
+    }
+
+    /** Reinyecta Jellyfin sobre la lista ya descargada (rápido, sin volver a bajar la IPTV). */
+    public void rebuild(Callback cb) {
+        final Slot slot = currentSlot;
+        if (baseItems == null || slot == null) { load(slot == null ? Slot.NORMAL : slot, false, cb); return; }
+        io.execute(() -> {
+            try {
+                Catalog c = withExtras(baseItems);
+                current = c;
                 main.post(() -> cb.done(c, null));
             } catch (Exception e) {
                 main.post(() -> cb.done(null, friendly(e)));

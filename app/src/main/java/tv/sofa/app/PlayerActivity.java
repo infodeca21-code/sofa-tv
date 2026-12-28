@@ -9,8 +9,10 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
+import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -31,6 +33,7 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 
 import android.content.Context;
@@ -45,16 +48,28 @@ import java.util.List;
 /** Reproduce un canal, película o episodio, con elección de audio y subtítulos. */
 public final class PlayerActivity extends Activity {
     public static final String URL = "url", TITLE = "title", RESUMABLE = "resumable";
+    public static final String EP_URLS = "ep_urls", EP_TITLES = "ep_titles", EP_INDEX = "ep_index";
 
     private ExoPlayer player;
     private PlayerView view;
     private TextView error;
+    private Button nextBtn;
     private String title, url;
     private boolean resumable;        // pelis/series: se guarda posición y se puede continuar
     private long startAtMs;           // dónde arrancar tras preguntar
     private long lastPos;             // última posición conocida (para reintentos)
     private long lastReconnectPos;    // evita bucles si el servidor corta en el mismo punto
     private int retries;
+
+    private String[] epUrls, epTitles;   // episodios de la temporada (para «siguiente capítulo»)
+    private int epIndex = -1;
+
+    private int resizeIdx = 0;
+    private static final int[] RESIZE = {
+            AspectRatioFrameLayout.RESIZE_MODE_FIT,
+            AspectRatioFrameLayout.RESIZE_MODE_ZOOM,
+            AspectRatioFrameLayout.RESIZE_MODE_FILL };
+    private static final String[] RESIZE_NAME = {"Ajustar", "Zoom", "Llenar"};
 
     // Caché en disco compartida (una sola por proceso). Guarda lo descargado y lo que va por delante,
     // así los streams a tirones se cortan mucho menos y al reconectar no se vuelve a bajar lo mismo.
@@ -73,15 +88,56 @@ public final class PlayerActivity extends Activity {
     private final Runnable saveTick = new Runnable() {
         @Override public void run() {
             savePos();
+            checkNearEnd();
             ticker.postDelayed(this, 5000);
         }
     };
+
+    private boolean hasNext() {
+        return epUrls != null && epIndex >= 0 && epIndex + 1 < epUrls.length;
+    }
+
+    /** En los últimos ~90 s (créditos), si hay siguiente capítulo, muestra el botón. */
+    private void checkNearEnd() {
+        if (player == null || !hasNext()) return;
+        long pos = player.getCurrentPosition(), dur = player.getDuration();
+        boolean nearEnd = dur > 0 && pos > dur - 90000;
+        if (nearEnd && nextBtn.getVisibility() != View.VISIBLE) {
+            nextBtn.setVisibility(View.VISIBLE);
+            nextBtn.requestFocus();
+        } else if (!nearEnd && nextBtn.getVisibility() == View.VISIBLE) {
+            nextBtn.setVisibility(View.GONE);
+        }
+    }
+
+    private void playNext() {
+        if (!hasNext() || player == null) return;
+        epIndex++;
+        url = epUrls[epIndex];
+        if (epTitles != null && epIndex < epTitles.length) title = epTitles[epIndex];
+        lastPos = 0; lastReconnectPos = 0; retries = 0; startAtMs = 0;
+        nextBtn.setVisibility(View.GONE);
+        error.setVisibility(View.GONE);
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(url)));
+        player.seekTo(0);
+        player.prepare();
+        player.setPlayWhenReady(true);
+    }
+
+    private void cycleAspect() {
+        resizeIdx = (resizeIdx + 1) % RESIZE.length;
+        view.setResizeMode(RESIZE[resizeIdx]);
+        Toast.makeText(this, "Pantalla: " + RESIZE_NAME[resizeIdx], Toast.LENGTH_SHORT).show();
+    }
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         title = getIntent().getStringExtra(TITLE);
         url = getIntent().getStringExtra(URL);
         resumable = getIntent().getBooleanExtra(RESUMABLE, false);
+        epUrls = getIntent().getStringArrayExtra(EP_URLS);
+        epTitles = getIntent().getStringArrayExtra(EP_TITLES);
+        epIndex = getIntent().getIntExtra(EP_INDEX, -1);
 
         view = new PlayerView(this);
         view.setBackgroundColor(0xFF000000);
@@ -92,10 +148,22 @@ public final class PlayerActivity extends Activity {
         error.setTextColor(0xFFEEF1F6); error.setTextSize(20);
         error.setPadding(60, 60, 60, 60); error.setGravity(Gravity.CENTER);
         error.setVisibility(View.GONE);
+        nextBtn = new Button(this);
+        nextBtn.setText("Siguiente capítulo ▶");
+        nextBtn.setAllCaps(false);
+        nextBtn.setTextColor(0xFFFFFFFF);
+        nextBtn.setBackgroundColor(0xCC2F6BFF);
+        nextBtn.setPadding(40, 20, 40, 20);
+        nextBtn.setVisibility(View.GONE);
+        nextBtn.setOnClickListener(v -> playNext());
+        FrameLayout.LayoutParams nbp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        nbp.gravity = Gravity.BOTTOM | Gravity.END; nbp.setMargins(0, 0, 60, 80);
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(0xFF000000);
         root.addView(view);
         root.addView(error);
+        root.addView(nextBtn, nbp);
         setContentView(root);
 
         long saved = resumable ? app().store.getPosition(url) : 0;
@@ -202,6 +270,7 @@ public final class PlayerActivity extends Activity {
             return;
         }
         if (resumable) app().store.clearPosition(url);   // fin de verdad: olvidar posición
+        if (hasNext()) playNext();                        // serie: encadenar el siguiente capítulo
     }
 
     /** Ante un corte, reintenta unas cuantas veces retomando por donde iba antes de rendirse. */
@@ -254,9 +323,12 @@ public final class PlayerActivity extends Activity {
     }
 
     private void chooseTracks() {
-        new AlertDialog.Builder(this, R.style.SofaDialog).setTitle("Pistas")
-                .setItems(new String[]{"Audio", "Subtítulos"}, (d, w) ->
-                        pickTrack(w == 0 ? C.TRACK_TYPE_AUDIO : C.TRACK_TYPE_TEXT)).show();
+        new AlertDialog.Builder(this, R.style.SofaDialog).setTitle("Opciones")
+                .setItems(new String[]{"Audio", "Subtítulos", "Pantalla: " + RESIZE_NAME[resizeIdx]}, (d, w) -> {
+                    if (w == 0) pickTrack(C.TRACK_TYPE_AUDIO);
+                    else if (w == 1) pickTrack(C.TRACK_TYPE_TEXT);
+                    else cycleAspect();
+                }).show();
     }
 
     private void pickTrack(int trackType) {

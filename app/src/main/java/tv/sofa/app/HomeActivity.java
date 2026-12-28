@@ -34,6 +34,7 @@ public final class HomeActivity extends Activity {
     private TextView vpnBtn, listTag, status;
     private Button settingsBtn;
     private RecyclerView sectionsView, groupsView, gridView;
+    static boolean needsRebuild = false;   // lo pone Ajustes al conectar/quitar Jellyfin
     private final List<Catalog.Part> SECTIONS = new ArrayList<>();
     private final List<String> SECTION_LABELS = new ArrayList<>();
     private List<String> groupNames = new ArrayList<>();
@@ -200,6 +201,7 @@ public final class HomeActivity extends Activity {
         refreshVpnButton(vpn, false);
         Slot want = Slot.choose(app.store.mode(), vpn, app.store.hasList(Slot.NORMAL), app.store.hasList(Slot.VPN));
         if (app.repo.current() == null || app.repo.currentSlot() != want) { chooseListForVpn(vpn); return; }
+        if (needsRebuild && app.repo.current() != null) { needsRebuild = false; reloadSections(); return; }
         // Si la lista correcta ya está cargada, no reconstruimos: así conserva dónde estabas.
         // Excepción: si acabas de ver algo y la fila «Continuar viendo» aún no está, la añadimos.
         boolean hasCont = SECTION_LABELS.contains("Continuar viendo");

@@ -1,0 +1,119 @@
+package tv.sofa.app;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.List;
+
+import tv.sofa.app.core.Item;
+
+/**
+ * Integración con Jellyfin (solo por IP): lista las pelis y series del usuario y da la URL de
+ * reproducción directa. Cada usuario configura su propio servidor; no hay nada fijo en el código.
+ */
+final class Jellyfin {
+    static final String GROUP = "Mi biblioteca";
+    private static final String AUTH =
+            "MediaBrowser Client=\"SofaTV\", Device=\"AndroidTV\", DeviceId=\"sofatv\", Version=\"1.0\"";
+
+    private Jellyfin() {}
+
+    static String normHost(String host) {
+        host = host == null ? "" : host.trim();
+        if (host.isEmpty()) return "";
+        if (!host.startsWith("http://") && !host.startsWith("https://")) host = "http://" + host;
+        while (host.endsWith("/")) host = host.substring(0, host.length() - 1);
+        return host;
+    }
+
+    /** Autentica por usuario y contraseña. Devuelve {token, userId} o lanza excepción. */
+    static String[] authenticate(String host, String user, String pass) throws Exception {
+        host = normHost(host);
+        HttpURLConnection c = (HttpURLConnection) new URL(host + "/Users/AuthenticateByName").openConnection();
+        c.setConnectTimeout(10000); c.setReadTimeout(15000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("X-Emby-Authorization", AUTH);
+        String body = new JSONObject().put("Username", user).put("Pw", pass).toString();
+        try (OutputStream os = c.getOutputStream()) { os.write(body.getBytes("UTF-8")); }
+        if (c.getResponseCode() != 200) throw new IllegalStateException("jf_auth_" + c.getResponseCode());
+        JSONObject o = new JSONObject(read(c));
+        return new String[]{o.getString("AccessToken"), o.getJSONObject("User").getString("Id")};
+    }
+
+    /** Pelis y series del usuario como Items para inyectar en el catálogo. */
+    static List<Item> catalog(String host, String token, String userId) throws Exception {
+        List<Item> out = new ArrayList<>();
+        add(out, normHost(host), token, userId, "Movie", Item.Kind.MOVIE, "jf:movie:");
+        add(out, normHost(host), token, userId, "Series", Item.Kind.SERIES, "jf:series:");
+        return out;
+    }
+
+    private static void add(List<Item> out, String host, String token, String userId,
+                            String type, Item.Kind kind, String prefix) throws Exception {
+        String u = host + "/Users/" + userId + "/Items?IncludeItemTypes=" + type
+                + "&Recursive=true&Fields=ProductionYear&SortBy=SortName&Limit=5000&api_key=" + token;
+        JSONArray a = new JSONObject(get(u)).optJSONArray("Items");
+        if (a == null) return;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject it = a.getJSONObject(i);
+            String id = it.getString("Id");
+            int year = it.optInt("ProductionYear", 0);
+            String name = it.optString("Name") + (year > 0 ? " (" + year + ")" : "");
+            String logo = host + "/Items/" + id + "/Images/Primary?maxHeight=480&api_key=" + token;
+            out.add(new Item(name, logo, GROUP, prefix + id, "", kind));
+        }
+    }
+
+    /** Episodios de una serie, agrupados por temporada; url = jf:play:&lt;id&gt;. */
+    static List<Item> episodes(String host, String token, String userId, String seriesId) throws Exception {
+        host = normHost(host);
+        String u = host + "/Shows/" + seriesId + "/Episodes?userId=" + userId + "&api_key=" + token;
+        JSONArray a = new JSONObject(get(u)).optJSONArray("Items");
+        List<Item> out = new ArrayList<>();
+        if (a == null) return out;
+        for (int i = 0; i < a.length(); i++) {
+            JSONObject it = a.getJSONObject(i);
+            String id = it.getString("Id");
+            int season = it.optInt("ParentIndexNumber", 1);
+            int ep = it.optInt("IndexNumber", i + 1);
+            String name = "T" + season + "E" + ep + "  " + it.optString("Name");
+            String logo = host + "/Items/" + id + "/Images/Primary?maxHeight=300&api_key=" + token;
+            out.add(new Item(name, logo, "Temporada " + season, "jf:play:" + id, "", Item.Kind.SERIES));
+        }
+        return out;
+    }
+
+    static String streamUrl(String host, String token, String itemId) {
+        return normHost(host) + "/Videos/" + itemId + "/stream?static=true&api_key=" + token;
+    }
+
+    /** Resuelve una url «jf:movie:id» / «jf:play:id» a la URL real de reproducción. */
+    static String resolve(String host, String token, String jfUrl) {
+        int c = jfUrl.indexOf(':', 3);
+        String id = c >= 0 ? jfUrl.substring(c + 1) : jfUrl;
+        return streamUrl(host, token, id);
+    }
+
+    private static String get(String url) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setConnectTimeout(10000); c.setReadTimeout(20000);
+        if (c.getResponseCode() != 200) throw new IllegalStateException("jf_" + c.getResponseCode());
+        return read(c);
+    }
+
+    private static String read(HttpURLConnection c) throws Exception {
+        try (InputStream in = c.getInputStream()) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            return b.toString("UTF-8");
+        }
+    }
+}

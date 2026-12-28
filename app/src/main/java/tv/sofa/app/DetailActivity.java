@@ -93,15 +93,18 @@ public final class DetailActivity extends Activity {
         Button play = new Button(this); play.setAllCaps(false);
         info.addView(t); info.addView(meta); info.addView(plot);
 
+        final boolean jelly = url != null && url.startsWith("jf:");
         if (kind == Item.Kind.MOVIE) {
             play.setText("▶  Reproducir");
+            final String streamUrl = resolveUrl(url);
             play.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)
-                    .putExtra(PlayerActivity.URL, url).putExtra(PlayerActivity.TITLE, title)
+                    .putExtra(PlayerActivity.URL, streamUrl).putExtra(PlayerActivity.TITLE, title)
                     .putExtra(PlayerActivity.RESUMABLE, true)));
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2); pp.topMargin = 20;
             info.addView(play, pp);
             play.requestFocus();
-            loadMovie(url);
+            if (jelly) { meta.setText("Mi biblioteca"); plot.setText(""); }
+            else loadMovie(url);
         } else {
             plot.setText("Elige un episodio:");
             meta.setText("Serie");
@@ -121,10 +124,11 @@ public final class DetailActivity extends Activity {
             episodesGrid.setPadding(20, 0, 0, 0);
             row.addView(episodesGrid, new LinearLayout.LayoutParams(0, -1, 1f));
             root.addView(row, new LinearLayout.LayoutParams(-1, 900));
-            if (url != null && url.startsWith("series:")) loadSeries(url.substring(7));
+            if (url != null && url.startsWith("jf:series:")) loadJellyfinSeries(url.substring("jf:series:".length()));
+            else if (url != null && url.startsWith("series:")) loadSeries(url.substring(7));
             else {
                 java.util.List<Item> episodes = getEpisodes(title);
-                if (episodes != null) episodesGrid.setAdapter(new Cards(episodes, this::playEpisode));
+                if (episodes != null) setEpisodes(episodes);
             }
         }
         setContentView(sv);
@@ -142,10 +146,52 @@ public final class DetailActivity extends Activity {
         return null;
     }
 
+    private java.util.List<Item> currentEpisodes;   // temporada mostrada ahora (para «siguiente capítulo»)
+
+    private void setEpisodes(java.util.List<Item> eps) {
+        currentEpisodes = eps;
+        episodesGrid.setAdapter(new Cards(eps, this::playEpisode));
+    }
+
     private void playEpisode(Item it) {
-        startActivity(new Intent(this, PlayerActivity.class)
-                .putExtra(PlayerActivity.URL, it.url).putExtra(PlayerActivity.TITLE, it.name)
-                .putExtra(PlayerActivity.RESUMABLE, true));
+        Intent in = new Intent(this, PlayerActivity.class)
+                .putExtra(PlayerActivity.URL, resolveUrl(it.url)).putExtra(PlayerActivity.TITLE, it.name)
+                .putExtra(PlayerActivity.RESUMABLE, true);
+        if (currentEpisodes != null) {
+            int idx = currentEpisodes.indexOf(it);
+            String[] urls = new String[currentEpisodes.size()];
+            String[] names = new String[currentEpisodes.size()];
+            for (int i = 0; i < currentEpisodes.size(); i++) {
+                urls[i] = resolveUrl(currentEpisodes.get(i).url);
+                names[i] = currentEpisodes.get(i).name;
+            }
+            in.putExtra(PlayerActivity.EP_URLS, urls)
+              .putExtra(PlayerActivity.EP_TITLES, names)
+              .putExtra(PlayerActivity.EP_INDEX, Math.max(0, idx));
+        }
+        startActivity(in);
+    }
+
+    /** Resuelve una url «jf:...» de Jellyfin a la URL real de reproducción; el resto, tal cual. */
+    private String resolveUrl(String u) {
+        if (u != null && u.startsWith("jf:")) {
+            App app = App.get(this);
+            return Jellyfin.resolve(app.store.jfHost(), app.store.jfToken(), u);
+        }
+        return u;
+    }
+
+    private void loadJellyfinSeries(String seriesId) {
+        App app = App.get(this);
+        plot.setText(getString(R.string.loading));
+        IO.execute(() -> {
+            try {
+                java.util.List<Item> eps = Jellyfin.episodes(app.store.jfHost(), app.store.jfToken(), app.store.jfUserId(), seriesId);
+                main.post(() -> { plot.setText("Elige un episodio:"); showSeasons(eps); });
+            } catch (Exception e) {
+                main.post(() -> plot.setText("No se han podido cargar los episodios de Jellyfin."));
+            }
+        });
     }
 
     /** Pide los episodios de la serie a la API (get_series_info) y rellena ficha + rejilla. */
@@ -178,10 +224,10 @@ public final class DetailActivity extends Activity {
         if (bySeason.isEmpty()) { plot.setText(plot.getText() + "\n\n(Sin episodios disponibles)"); return; }
         final java.util.List<String> seasons = new java.util.ArrayList<>(bySeason.keySet());
         java.util.Collections.sort(seasons, (a, b) -> num(a) - num(b));
-        Rail rail = new Rail(seasons, true, i -> episodesGrid.setAdapter(new Cards(bySeason.get(seasons.get(i)), this::playEpisode)));
+        Rail rail = new Rail(seasons, true, i -> setEpisodes(bySeason.get(seasons.get(i))));
         seasonsView.setAdapter(rail);
         rail.setSelected(0);
-        episodesGrid.setAdapter(new Cards(bySeason.get(seasons.get(0)), this::playEpisode));
+        setEpisodes(bySeason.get(seasons.get(0)));
     }
 
     private static int num(String s) {

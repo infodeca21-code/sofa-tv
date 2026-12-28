@@ -8,8 +8,8 @@ android {
         applicationId = "tv.sofa.app"
         minSdk = 24          // Nvidia Shield y Xiaomi (Android TV 8+)
         targetSdk = 34
-        versionCode = 13
-        versionName = "2.2"
+        versionCode = 15
+        versionName = "2.4"
     }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true   // requerido por la librería de WireGuard

@@ -35,6 +35,7 @@ public final class Genres {
     /** Devuelve el género limpio de una categoría, o «Año XXXX», o «Otras». */
     public static String of(String category) {
         String n = Text.norm(category);
+        if (n.contains("mi biblioteca") || n.contains("jellyfin")) return "Mi biblioteca";
         for (String[] r : RULES) if (Pattern.compile(r[1]).matcher(n).find()) return r[0];
         Matcher m = YEAR.matcher(category);
         if (m.find()) return "Año " + m.group(1);
@@ -52,8 +53,9 @@ public final class Genres {
             java.util.Set<String> urls = seen.get(g);
             for (Item it : e.getValue()) if (it.url != null && urls.add(it.url)) list.add(it);
         }
-        // Orden final: primero los años en orden descendente (2026 arriba), luego géneros, luego «Otras».
+        // Orden final: «Mi biblioteca» primero, luego años (desc, 2026 arriba), luego géneros, luego «Otras».
         Map<String, List<Item>> out = new LinkedHashMap<>();
+        if (acc.containsKey("Mi biblioteca")) out.put("Mi biblioteca", acc.get("Mi biblioteca"));
         TreeSet<Integer> years = new TreeSet<>(java.util.Collections.reverseOrder());
         for (String k : acc.keySet()) if (k.startsWith("Año ")) try { years.add(Integer.parseInt(k.substring(4))); } catch (Exception ignored) {}
         for (int y : years) out.put("Año " + y, acc.get("Año " + y));

@@ -52,6 +52,12 @@ public final class SettingsActivity extends Activity {
                 app.repo.load(app.repo.currentSlot() == null ? Slot.NORMAL : app.repo.currentSlot(), true, (c, e) ->
                         Toast.makeText(this, e == null ? "Lista actualizada" : e, Toast.LENGTH_LONG).show()));
 
+        header2("Mi biblioteca (Jellyfin)");
+        item(app.store.jfOn() ? "Jellyfin conectado" : "Conectar Jellyfin",
+                app.store.jfOn() ? ("Servidor: " + app.store.jfHost() + " · usuario: " + app.store.jfUser())
+                                 : "Tus pelis y series descargadas, por IP. Cada usuario pone el suyo.",
+                this::enterJellyfin);
+
         header2("VPN");
         item("Modo de conexión", app.store.engine() == Store.Engine.INTERNAL
                         ? "VPN interna (archivos de Surfshark en la app)" : "Abrir la app de Surfshark",
@@ -167,6 +173,47 @@ public final class SettingsActivity extends Activity {
                     app.repo.load(Slot.NORMAL, true, (c, e) -> { toast(e == null ? "Guardado" : e); render(); });
                 })
                 .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void enterJellyfin() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(50, 20, 50, 0);
+        final EditText host = new EditText(this);
+        host.setHint("http://192.168.2.x:8096"); host.setText(app.store.jfHost());
+        host.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        final EditText user = new EditText(this);
+        user.setHint("Usuario de Jellyfin"); user.setText(app.store.jfUser());
+        user.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        final EditText pass = new EditText(this);
+        pass.setHint("Contraseña");
+        pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        box.addView(host); box.addView(user); box.addView(pass);
+        new AlertDialog.Builder(this).setTitle("Conectar Jellyfin")
+                .setMessage("Solo por IP: debes estar en tu red o con la VPN puesta. Cada usuario conecta el suyo.")
+                .setView(box)
+                .setPositiveButton("Conectar", (d, w) -> {
+                    String h = host.getText().toString().trim();
+                    String u = user.getText().toString().trim();
+                    String p = pass.getText().toString();
+                    if (h.isEmpty() || u.isEmpty()) { toast("Pon al menos servidor y usuario"); return; }
+                    toast("Conectando a Jellyfin…");
+                    new Thread(() -> {
+                        try {
+                            String[] s = Jellyfin.authenticate(h, u, p);
+                            app.store.setJellyfin(Jellyfin.normHost(h), u, s[0], s[1]);
+                            runOnUiThread(() -> { HomeActivity.needsRebuild = true; toast("Jellyfin conectado"); render(); reloadList(); });
+                        } catch (Exception e) {
+                            runOnUiThread(() -> toast("No se pudo conectar. Revisa IP, usuario y contraseña."));
+                        }
+                    }).start();
+                })
+                .setNeutralButton("Quitar", (d, w) -> { app.store.clearJellyfin(); HomeActivity.needsRebuild = true; render(); reloadList(); })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void reloadList() {
+        app.repo.rebuild((c, e) -> HomeActivity.needsRebuild = true);
     }
 
     private void editServers() {

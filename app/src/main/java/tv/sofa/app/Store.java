@@ -172,6 +172,20 @@ public final class Store {
 
     public void clearPosition(String url) { savePosition(url, 0, 1); }
 
+    // --- Jellyfin (mi biblioteca) ---
+    public String jfHost() { return p.getString("jf_host", ""); }
+    public String jfUser() { return p.getString("jf_user", ""); }
+    public String jfToken() { return p.getString("jf_token", ""); }
+    public String jfUserId() { return p.getString("jf_uid", ""); }
+    public boolean jfOn() { return !jfHost().isEmpty() && !jfToken().isEmpty(); }
+    public void setJellyfin(String host, String user, String token, String userId) {
+        p.edit().putString("jf_host", host).putString("jf_user", user)
+                .putString("jf_token", token).putString("jf_uid", userId).apply();
+    }
+    public void clearJellyfin() {
+        p.edit().remove("jf_host").remove("jf_user").remove("jf_token").remove("jf_uid").apply();
+    }
+
     // --- Favoritos ---
     public Favorites favorites() { return Favorites.fromJson(p.getString("favs", "[]")); }
     public void saveFavorites(Favorites f) { p.edit().putString("favs", f.toJson()).apply(); }

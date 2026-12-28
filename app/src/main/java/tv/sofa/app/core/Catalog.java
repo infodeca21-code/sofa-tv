@@ -37,8 +37,8 @@ public final class Catalog {
             i.adult = adult || (!cleared && AdultFilter.name(i.name));
 
             Item shown = i;
-            if (i.kind == Item.Kind.SERIES && i.url.startsWith("series:")) {
-                // Serie ya montada por la API de Xtream: va directa, sin reagrupar episodios.
+            if (i.kind == Item.Kind.SERIES && (i.url.startsWith("series:") || i.url.startsWith("jf:"))) {
+                // Serie ya montada (API de Xtream o Jellyfin): va directa, sin reagrupar episodios.
             } else if (i.kind == Item.Kind.SERIES) {
                 String show = M3uParser.showName(i.name);
                 if (show == null) show = i.name;
