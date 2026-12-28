@@ -102,6 +102,33 @@ final class Jellyfin {
         return out;
     }
 
+    /** Diagnóstico: pide el archivo con un rango pequeño y devuelve lo que responde el servidor. */
+    static String probe(String host, String token, String itemId) {
+        HttpURLConnection c = null;
+        try {
+            String u = streamUrl(host, token, itemId);
+            c = (HttpURLConnection) new URL(u).openConnection();
+            c.setConnectTimeout(8000); c.setReadTimeout(8000);
+            c.setRequestProperty("Authorization", authHeader(token));
+            c.setRequestProperty("Range", "bytes=0-1");
+            int code = c.getResponseCode();
+            String out = "HTTP " + code
+                    + "\nContent-Length: " + c.getHeaderField("Content-Length")
+                    + "\nContent-Range: " + c.getHeaderField("Content-Range")
+                    + "\nAccept-Ranges: " + c.getHeaderField("Accept-Ranges")
+                    + "\nContent-Type: " + c.getHeaderField("Content-Type");
+            if (code != 200 && code != 206) {
+                String err = readErr(c);
+                if (!err.isEmpty()) out += "\n" + err;
+            }
+            return out;
+        } catch (Exception e) {
+            return "Fallo de conexión: " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+        } finally {
+            if (c != null) c.disconnect();
+        }
+    }
+
     static String streamUrl(String host, String token, String itemId) {
         // Descarga directa del archivo original: manda Content-Length y soporta rangos bien.
         // (El endpoint /Videos/.../stream?static=true va «chunked» y provoca errores 416.)

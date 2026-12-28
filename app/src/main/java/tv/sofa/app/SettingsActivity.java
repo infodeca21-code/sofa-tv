@@ -203,11 +203,22 @@ public final class SettingsActivity extends Activity {
                             String[] s = Jellyfin.authenticate(h, u, p);
                             app.store.setJellyfin(Jellyfin.normHost(h), u, s[0], s[1]);
                             int n = 0;
-                            try { n = Jellyfin.catalog(Jellyfin.normHost(h), s[0], s[1]).size(); }
-                            catch (Exception ex) { app.logError("jellyfin-cat", ex); }
-                            final int count = n;
-                            runOnUiThread(() -> { HomeActivity.needsRebuild = true;
-                                toast("Jellyfin conectado · " + count + " títulos"); render(); reloadList(); });
+                            String probe = "(sin películas para probar)";
+                            try {
+                                java.util.List<tv.sofa.app.core.Item> cat = Jellyfin.catalog(Jellyfin.normHost(h), s[0], s[1]);
+                                n = cat.size();
+                                for (tv.sofa.app.core.Item it : cat) {
+                                    if (it.url.startsWith("jf:movie:")) {
+                                        probe = Jellyfin.probe(Jellyfin.normHost(h), s[0], it.url.substring("jf:movie:".length()));
+                                        break;
+                                    }
+                                }
+                            } catch (Exception ex) { app.logError("jellyfin-cat", ex); }
+                            final int count = n; final String fprobe = probe;
+                            runOnUiThread(() -> { HomeActivity.needsRebuild = true; render(); reloadList();
+                                new AlertDialog.Builder(this).setTitle("Jellyfin: " + count + " títulos")
+                                        .setMessage("Prueba de reproducción del primer vídeo:\n\n" + fprobe)
+                                        .setPositiveButton("OK", null).show(); });
                         } catch (Exception e) {
                             app.logError("jellyfin", e);
                             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
