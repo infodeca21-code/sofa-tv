@@ -109,10 +109,15 @@ final class Jellyfin {
      */
     static String playbackUrl(String host, String token, String userId, String itemId) throws Exception {
         host = normHost(host);
+        // DirectPlayProfiles vacío: siempre por HLS (evita el 416 de los MKV grandes). Pero la lista
+        // amplia de códecs hace que Jellyfin COPIE el vídeo/audio (remux) en vez de recodificar cuando
+        // el formato ya es compatible con ExoPlayer/Shield → carga mínima en Jarvis.
         String profile = "{\"UserId\":\"" + userId + "\",\"MaxStreamingBitrate\":120000000,"
                 + "\"DeviceProfile\":{\"MaxStreamingBitrate\":120000000,\"DirectPlayProfiles\":[],"
-                + "\"TranscodingProfiles\":[{\"Container\":\"ts\",\"Type\":\"Video\",\"VideoCodec\":\"h264,hevc\","
-                + "\"AudioCodec\":\"aac,ac3,mp3\",\"Protocol\":\"hls\",\"Context\":\"Streaming\"}]}}";
+                + "\"TranscodingProfiles\":[{\"Container\":\"ts\",\"Type\":\"Video\","
+                + "\"VideoCodec\":\"h264,hevc,mpeg2video,mpeg4,vp9,av1\","
+                + "\"AudioCodec\":\"aac,ac3,eac3,mp3,flac,opus,vorbis\","
+                + "\"Protocol\":\"hls\",\"Context\":\"Streaming\"}]}}";
         HttpURLConnection c = (HttpURLConnection) new URL(host + "/Items/" + itemId + "/PlaybackInfo?userId=" + userId).openConnection();
         c.setConnectTimeout(10000); c.setReadTimeout(15000);
         c.setRequestMethod("POST");

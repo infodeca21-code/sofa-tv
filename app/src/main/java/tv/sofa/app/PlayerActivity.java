@@ -50,6 +50,7 @@ import java.util.List;
 public final class PlayerActivity extends Activity {
     public static final String URL = "url", TITLE = "title", RESUMABLE = "resumable";
     public static final String EP_URLS = "ep_urls", EP_TITLES = "ep_titles", EP_INDEX = "ep_index";
+    public static final String EP_IDS = "ep_ids";   // ids de episodios Jellyfin (se resuelven al vuelo)
     public static final String AUTH = "auth";   // cabecera Authorization (Jellyfin)
 
     private ExoPlayer player;
@@ -63,7 +64,7 @@ public final class PlayerActivity extends Activity {
     private long lastReconnectPos;    // evita bucles si el servidor corta en el mismo punto
     private int retries;
 
-    private String[] epUrls, epTitles;   // episodios de la temporada (para «siguiente capítulo»)
+    private String[] epUrls, epTitles, epIds;   // episodios de la temporada (para «siguiente capítulo»)
     private int epIndex = -1;
     private String authHeader;           // cabecera Authorization para Jellyfin (si aplica)
 
@@ -97,7 +98,8 @@ public final class PlayerActivity extends Activity {
     };
 
     private boolean hasNext() {
-        return epUrls != null && epIndex >= 0 && epIndex + 1 < epUrls.length;
+        int len = epIds != null ? epIds.length : (epUrls != null ? epUrls.length : 0);
+        return len > 0 && epIndex >= 0 && epIndex + 1 < len;
     }
 
     /** En los últimos ~90 s (créditos), si hay siguiente capítulo, muestra el botón. */
@@ -116,12 +118,30 @@ public final class PlayerActivity extends Activity {
     private void playNext() {
         if (!hasNext() || player == null) return;
         epIndex++;
-        url = epUrls[epIndex];
         if (epTitles != null && epIndex < epTitles.length) title = epTitles[epIndex];
         lastPos = 0; lastReconnectPos = 0; retries = 0; startAtMs = 0;
         nextBtn.setVisibility(View.GONE);
         error.setVisibility(View.GONE);
-        player.setMediaItem(MediaItem.fromUri(Uri.parse(url)));
+        if (epIds != null) {
+            // Jellyfin: resolver el HLS del siguiente capítulo en segundo plano.
+            final String id = epIds[epIndex];
+            new Thread(() -> {
+                try {
+                    String u = Jellyfin.playbackUrl(app().store.jfHost(), app().store.jfToken(), app().store.jfUserId(), id);
+                    runOnUiThread(() -> swapTo(u));
+                } catch (Exception e) {
+                    runOnUiThread(() -> { error.setText("No se pudo preparar el siguiente capítulo."); error.setVisibility(View.VISIBLE); });
+                }
+            }).start();
+        } else {
+            swapTo(epUrls[epIndex]);
+        }
+    }
+
+    private void swapTo(String u) {
+        if (player == null) return;
+        url = u;
+        player.setMediaItem(MediaItem.fromUri(Uri.parse(u)));
         player.seekTo(0);
         player.prepare();
         player.setPlayWhenReady(true);
@@ -140,6 +160,7 @@ public final class PlayerActivity extends Activity {
         resumable = getIntent().getBooleanExtra(RESUMABLE, false);
         epUrls = getIntent().getStringArrayExtra(EP_URLS);
         epTitles = getIntent().getStringArrayExtra(EP_TITLES);
+        epIds = getIntent().getStringArrayExtra(EP_IDS);
         epIndex = getIntent().getIntExtra(EP_INDEX, -1);
         authHeader = getIntent().getStringExtra(AUTH);
 

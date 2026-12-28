@@ -202,22 +202,19 @@ public final class SettingsActivity extends Activity {
                         try {
                             String[] s = Jellyfin.authenticate(h, u, p);
                             app.store.setJellyfin(Jellyfin.normHost(h), u, s[0], s[1]);
-                            int n = 0;
-                            String probe = "(sin películas para probar)";
+                            int movies = 0, series = 0;
                             try {
                                 java.util.List<tv.sofa.app.core.Item> cat = Jellyfin.catalog(Jellyfin.normHost(h), s[0], s[1]);
-                                n = cat.size();
                                 for (tv.sofa.app.core.Item it : cat) {
-                                    if (it.url.startsWith("jf:movie:")) {
-                                        probe = Jellyfin.probe(Jellyfin.normHost(h), s[0], it.url.substring("jf:movie:".length()));
-                                        break;
-                                    }
+                                    if (it.kind == tv.sofa.app.core.Item.Kind.MOVIE) movies++;
+                                    else if (it.kind == tv.sofa.app.core.Item.Kind.SERIES) series++;
                                 }
                             } catch (Exception ex) { app.logError("jellyfin-cat", ex); }
-                            final int count = n; final String fprobe = probe;
+                            final int fm = movies, fs = series;
                             runOnUiThread(() -> { HomeActivity.needsRebuild = true; render(); reloadList();
-                                new AlertDialog.Builder(this).setTitle("Jellyfin: " + count + " títulos")
-                                        .setMessage("Prueba de reproducción del primer vídeo:\n\n" + fprobe)
+                                new AlertDialog.Builder(this).setTitle("Jellyfin conectado")
+                                        .setMessage("Películas: " + fm + "\nSeries: " + fs
+                                                + (fs == 0 ? "\n\nJellyfin no devuelve ninguna serie. Revisa que en Jellyfin tengas una biblioteca de tipo \"Programas de TV\" apuntando a la carpeta de Sonarr, y que esté escaneada." : ""))
                                         .setPositiveButton("OK", null).show(); });
                         } catch (Exception e) {
                             app.logError("jellyfin", e);

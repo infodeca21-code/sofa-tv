@@ -160,7 +160,18 @@ public final class DetailActivity extends Activity {
 
     private void playEpisode(Item it) {
         if (it.url != null && it.url.startsWith("jf:")) {
-            launchJellyfin(it.url.substring(it.url.indexOf(':', 3) + 1), it.name);
+            String[] ids = null, names = null; int idx = -1;
+            if (currentEpisodes != null) {
+                idx = currentEpisodes.indexOf(it);
+                ids = new String[currentEpisodes.size()];
+                names = new String[currentEpisodes.size()];
+                for (int i = 0; i < currentEpisodes.size(); i++) {
+                    String u = currentEpisodes.get(i).url;
+                    ids[i] = u.substring(u.indexOf(':', 3) + 1);
+                    names[i] = currentEpisodes.get(i).name;
+                }
+            }
+            launchJellyfin(it.url.substring(it.url.indexOf(':', 3) + 1), it.name, ids, names, Math.max(0, idx));
             return;
         }
         Intent in = new Intent(this, PlayerActivity.class)
@@ -190,17 +201,27 @@ public final class DetailActivity extends Activity {
         return u;
     }
 
-    /** Resuelve la URL de reproducción de Jellyfin (HLS) en segundo plano y abre el reproductor. */
     private void launchJellyfin(String itemId, String itemTitle) {
+        launchJellyfin(itemId, itemTitle, null, null, -1);
+    }
+
+    /** Resuelve la URL de reproducción de Jellyfin (HLS) en segundo plano y abre el reproductor. */
+    private void launchJellyfin(String itemId, String itemTitle, String[] epIds, String[] epTitles, int epIndex) {
         android.widget.Toast.makeText(this, "Preparando…", android.widget.Toast.LENGTH_SHORT).show();
         App app = App.get(this);
         IO.execute(() -> {
             try {
                 String playUrl = Jellyfin.playbackUrl(app.store.jfHost(), app.store.jfToken(), app.store.jfUserId(), itemId);
                 String auth = Jellyfin.authHeader(app.store.jfToken());
-                main.post(() -> startActivity(new Intent(this, PlayerActivity.class)
-                        .putExtra(PlayerActivity.URL, playUrl).putExtra(PlayerActivity.TITLE, itemTitle)
-                        .putExtra(PlayerActivity.RESUMABLE, true).putExtra(PlayerActivity.AUTH, auth)));
+                main.post(() -> {
+                    Intent in = new Intent(this, PlayerActivity.class)
+                            .putExtra(PlayerActivity.URL, playUrl).putExtra(PlayerActivity.TITLE, itemTitle)
+                            .putExtra(PlayerActivity.RESUMABLE, true).putExtra(PlayerActivity.AUTH, auth);
+                    if (epIds != null) in.putExtra(PlayerActivity.EP_IDS, epIds)
+                            .putExtra(PlayerActivity.EP_TITLES, epTitles)
+                            .putExtra(PlayerActivity.EP_INDEX, epIndex);
+                    startActivity(in);
+                });
             } catch (Exception e) {
                 app.logError("jf-pb", e);
                 main.post(() -> android.widget.Toast.makeText(this,
