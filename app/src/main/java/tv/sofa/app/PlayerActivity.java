@@ -21,18 +21,22 @@ import androidx.media3.common.TrackSelectionOverride;
 import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.datasource.DataSource;
-import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.datasource.okhttp.OkHttpDataSource;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.ui.PlayerView;
 
 import android.content.Context;
 import java.io.File;
+import java.util.concurrent.TimeUnit;
+
+import okhttp3.OkHttpClient;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -117,12 +121,17 @@ public final class PlayerActivity extends Activity {
     }
 
     private void start() {
-        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-                .setUserAgent(Agent.value)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(15000)
-                .setKeepPostFor302Redirects(true);
+        // Motor de red OkHttp con reintento automático de conexión, como 8K: cuando el servidor
+        // cierra el stream (típico a los ~10 min), OkHttp/ExoPlayer reabren con Range y siguen.
+        OkHttpClient client = new OkHttpClient.Builder()
+                .retryOnConnectionFailure(true)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .build();
+        OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(client)
+                .setUserAgent(Agent.value);
         // Pelis/series: envolvemos la red en una caché de disco. Directo: red directa (no tiene sentido cachear).
         DataSource.Factory source = http;
         if (resumable) {
@@ -137,8 +146,11 @@ public final class PlayerActivity extends Activity {
         DefaultLoadControl load = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(30000, 120000, 2500, 5000)
                 .build();
+        // Más reintentos de carga ante cortes de red antes de rendirse.
+        DefaultMediaSourceFactory msf = new DefaultMediaSourceFactory(source)
+                .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(6));
         player = new ExoPlayer.Builder(this)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(source))
+                .setMediaSourceFactory(msf)
                 .setLoadControl(load)
                 .build();
         Agent.playing = true;
