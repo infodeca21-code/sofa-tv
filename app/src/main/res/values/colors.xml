@@ -9,5 +9,6 @@
     <color name="ok">#7FD6A4</color>
     <color name="sel_blue">#2F6BFF</color>
     <color name="sel_blue_hi">#802F6BFF</color>
+    <color name="sel_blue_ctrl">#CC2F6BFF</color>
     <color name="dialog_bg">#141B27</color>
 </resources>

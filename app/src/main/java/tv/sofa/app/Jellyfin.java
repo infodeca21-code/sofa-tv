@@ -39,10 +39,17 @@ final class Jellyfin {
         c.setRequestMethod("POST");
         c.setDoOutput(true);
         c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("Accept", "application/json");
+        // Jellyfin 10.10+ exige la cabecera «Authorization»; las antiguas usan «X-Emby-Authorization».
+        c.setRequestProperty("Authorization", AUTH);
         c.setRequestProperty("X-Emby-Authorization", AUTH);
         String body = new JSONObject().put("Username", user).put("Pw", pass).toString();
         try (OutputStream os = c.getOutputStream()) { os.write(body.getBytes("UTF-8")); }
-        if (c.getResponseCode() != 200) throw new IllegalStateException("jf_auth_" + c.getResponseCode());
+        int code = c.getResponseCode();
+        if (code != 200) {
+            String err = readErr(c);
+            throw new IllegalStateException("jf_auth_" + code + (err.isEmpty() ? "" : " · " + err));
+        }
         JSONObject o = new JSONObject(read(c));
         return new String[]{o.getString("AccessToken"), o.getJSONObject("User").getString("Id")};
     }
@@ -106,6 +113,17 @@ final class Jellyfin {
         c.setConnectTimeout(10000); c.setReadTimeout(20000);
         if (c.getResponseCode() != 200) throw new IllegalStateException("jf_" + c.getResponseCode());
         return read(c);
+    }
+
+    private static String readErr(HttpURLConnection c) {
+        try (InputStream in = c.getErrorStream()) {
+            if (in == null) return "";
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096]; int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            String s = b.toString("UTF-8").trim().replaceAll("\\s+", " ");
+            return s.length() > 160 ? s.substring(0, 160) : s;
+        } catch (Exception e) { return ""; }
     }
 
     private static String read(HttpURLConnection c) throws Exception {

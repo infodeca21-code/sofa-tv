@@ -8,18 +8,31 @@ android {
         applicationId = "tv.sofa.app"
         minSdk = 24          // Nvidia Shield y Xiaomi (Android TV 8+)
         targetSdk = 34
-        versionCode = 16
-        versionName = "2.5"
+        versionCode = 19
+        versionName = "2.8"
     }
     compileOptions {
         isCoreLibraryDesugaringEnabled = true   // requerido por la librería de WireGuard
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    signingConfigs {
+        // Clave FIJA propia: así todas las versiones se firman igual y se actualizan
+        // encima de la anterior sin desinstalar y conservando los datos.
+        create("app") {
+            storeFile = file("sofatv.keystore")
+            storePassword = "sofatv123"
+            keyAlias = "sofatv"
+            keyPassword = "sofatv123"
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("app")
+        }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")   // firma de depuración: se instala sin cuenta
+            signingConfig = signingConfigs.getByName("app")
         }
     }
     buildFeatures { buildConfig = true }
