@@ -96,12 +96,15 @@ public final class DetailActivity extends Activity {
         final boolean jelly = url != null && url.startsWith("jf:");
         if (kind == Item.Kind.MOVIE) {
             play.setText("▶  Reproducir");
-            final String streamUrl = resolveUrl(url);
-            final String auth = jelly ? Jellyfin.authHeader(App.get(this).store.jfToken()) : null;
-            play.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)
-                    .putExtra(PlayerActivity.URL, streamUrl).putExtra(PlayerActivity.TITLE, title)
-                    .putExtra(PlayerActivity.RESUMABLE, true)
-                    .putExtra(PlayerActivity.AUTH, auth)));
+            if (jelly) {
+                final String id = url.substring("jf:movie:".length());
+                play.setOnClickListener(v -> launchJellyfin(id, title));
+            } else {
+                final String streamUrl = url;
+                play.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)
+                        .putExtra(PlayerActivity.URL, streamUrl).putExtra(PlayerActivity.TITLE, title)
+                        .putExtra(PlayerActivity.RESUMABLE, true)));
+            }
             LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2); pp.topMargin = 20;
             info.addView(play, pp);
             play.requestFocus();
@@ -156,11 +159,13 @@ public final class DetailActivity extends Activity {
     }
 
     private void playEpisode(Item it) {
-        String auth = (it.url != null && it.url.startsWith("jf:")) ? Jellyfin.authHeader(App.get(this).store.jfToken()) : null;
+        if (it.url != null && it.url.startsWith("jf:")) {
+            launchJellyfin(it.url.substring(it.url.indexOf(':', 3) + 1), it.name);
+            return;
+        }
         Intent in = new Intent(this, PlayerActivity.class)
                 .putExtra(PlayerActivity.URL, resolveUrl(it.url)).putExtra(PlayerActivity.TITLE, it.name)
-                .putExtra(PlayerActivity.RESUMABLE, true)
-                .putExtra(PlayerActivity.AUTH, auth);
+                .putExtra(PlayerActivity.RESUMABLE, true);
         if (currentEpisodes != null) {
             int idx = currentEpisodes.indexOf(it);
             String[] urls = new String[currentEpisodes.size()];
@@ -183,6 +188,25 @@ public final class DetailActivity extends Activity {
             return Jellyfin.resolve(app.store.jfHost(), app.store.jfToken(), u);
         }
         return u;
+    }
+
+    /** Resuelve la URL de reproducción de Jellyfin (HLS) en segundo plano y abre el reproductor. */
+    private void launchJellyfin(String itemId, String itemTitle) {
+        android.widget.Toast.makeText(this, "Preparando…", android.widget.Toast.LENGTH_SHORT).show();
+        App app = App.get(this);
+        IO.execute(() -> {
+            try {
+                String playUrl = Jellyfin.playbackUrl(app.store.jfHost(), app.store.jfToken(), app.store.jfUserId(), itemId);
+                String auth = Jellyfin.authHeader(app.store.jfToken());
+                main.post(() -> startActivity(new Intent(this, PlayerActivity.class)
+                        .putExtra(PlayerActivity.URL, playUrl).putExtra(PlayerActivity.TITLE, itemTitle)
+                        .putExtra(PlayerActivity.RESUMABLE, true).putExtra(PlayerActivity.AUTH, auth)));
+            } catch (Exception e) {
+                app.logError("jf-pb", e);
+                main.post(() -> android.widget.Toast.makeText(this,
+                        "No se pudo preparar la reproducción: " + e.getMessage(), android.widget.Toast.LENGTH_LONG).show());
+            }
+        });
     }
 
     private void loadJellyfinSeries(String seriesId) {

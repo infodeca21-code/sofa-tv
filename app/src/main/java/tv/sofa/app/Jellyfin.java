@@ -102,6 +102,34 @@ final class Jellyfin {
         return out;
     }
 
+    /**
+     * Flujo oficial de Jellyfin: pide PlaybackInfo forzando HLS (por segmentos) y devuelve la URL
+     * del .m3u8 a reproducir. Así ExoPlayer no hace saltos a archivos gigantes (que dan 416 en MKV)
+     * y el servidor adapta el formato si hace falta. Si no hubiera transcodificación, cae a descarga.
+     */
+    static String playbackUrl(String host, String token, String userId, String itemId) throws Exception {
+        host = normHost(host);
+        String profile = "{\"UserId\":\"" + userId + "\",\"MaxStreamingBitrate\":120000000,"
+                + "\"DeviceProfile\":{\"MaxStreamingBitrate\":120000000,\"DirectPlayProfiles\":[],"
+                + "\"TranscodingProfiles\":[{\"Container\":\"ts\",\"Type\":\"Video\",\"VideoCodec\":\"h264,hevc\","
+                + "\"AudioCodec\":\"aac,ac3,mp3\",\"Protocol\":\"hls\",\"Context\":\"Streaming\"}]}}";
+        HttpURLConnection c = (HttpURLConnection) new URL(host + "/Items/" + itemId + "/PlaybackInfo?userId=" + userId).openConnection();
+        c.setConnectTimeout(10000); c.setReadTimeout(15000);
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setRequestProperty("Content-Type", "application/json");
+        c.setRequestProperty("Authorization", authHeader(token));
+        try (OutputStream os = c.getOutputStream()) { os.write(profile.getBytes("UTF-8")); }
+        if (c.getResponseCode() != 200) throw new IllegalStateException("jf_pb_" + c.getResponseCode() + " " + readErr(c));
+        JSONObject o = new JSONObject(read(c));
+        JSONArray ms = o.optJSONArray("MediaSources");
+        if (ms != null && ms.length() > 0) {
+            String turl = ms.getJSONObject(0).optString("TranscodingUrl", "");
+            if (!turl.isEmpty()) return host + turl;   // HLS (.m3u8)
+        }
+        return streamUrl(host, token, itemId);          // reserva: descarga directa
+    }
+
     /** Diagnóstico: pide el archivo con un rango pequeño y devuelve lo que responde el servidor. */
     static String probe(String host, String token, String itemId) {
         HttpURLConnection c = null;
