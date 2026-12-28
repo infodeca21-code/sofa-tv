@@ -25,6 +25,7 @@ import androidx.media3.datasource.cache.CacheDataSource;
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
 import androidx.media3.datasource.cache.SimpleCache;
 import androidx.media3.datasource.okhttp.OkHttpDataSource;
+import androidx.media3.datasource.cronet.CronetDataSource;
 import androidx.media3.database.StandaloneDatabaseProvider;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
@@ -104,10 +105,32 @@ public final class PlayerActivity extends Activity {
 
     private App app() { return (App) getApplication(); }
 
+    /** Motor de red: Cronet si el dispositivo lo trae (Shield/Xiaomi sí), con OkHttp de reserva. */
+    private DataSource.Factory buildHttp() {
+        OkHttpClient client = new OkHttpClient.Builder()
+                .retryOnConnectionFailure(true)
+                .followRedirects(true)
+                .followSslRedirects(true)
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .build();
+        OkHttpDataSource.Factory ok = new OkHttpDataSource.Factory(client).setUserAgent(Agent.value);
+        try {
+            org.chromium.net.CronetEngine engine = new org.chromium.net.CronetEngine.Builder(getApplicationContext())
+                    .enableHttp2(true).enableQuic(true).build();
+            return new CronetDataSource.Factory(engine, java.util.concurrent.Executors.newSingleThreadExecutor())
+                    .setUserAgent(Agent.value)
+                    .setFallbackFactory(ok);   // si Cronet no puede con una petición, usa OkHttp
+        } catch (Throwable t) {
+            app().logError("cronet", t);       // sin Cronet: solo OkHttp (igual de válido)
+            return ok;
+        }
+    }
+
     /** Pregunta si continuar donde se dejó o empezar de cero. */
     private void askResume(long saved) {
         startAtMs = saved;
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.SofaDialog)
                 .setTitle(title == null ? "Continuar" : title)
                 .setMessage("¿Quieres continuar donde lo dejaste (" + fmt(saved) + ") o empezar desde el principio?")
                 .setCancelable(false)
@@ -121,17 +144,9 @@ public final class PlayerActivity extends Activity {
     }
 
     private void start() {
-        // Motor de red OkHttp con reintento automático de conexión, como 8K: cuando el servidor
-        // cierra el stream (típico a los ~10 min), OkHttp/ExoPlayer reabren con Range y siguen.
-        OkHttpClient client = new OkHttpClient.Builder()
-                .retryOnConnectionFailure(true)
-                .followRedirects(true)
-                .followSslRedirects(true)
-                .connectTimeout(15, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .build();
-        OkHttpDataSource.Factory http = new OkHttpDataSource.Factory(client)
-                .setUserAgent(Agent.value);
+        // Motor de red robusto como 8K: Cronet (HTTP/2+QUIC) con OkHttp de reserva. Ambos reintentan
+        // la conexión, así que cuando el servidor corta el stream (~10 min) se reabre con Range y sigue.
+        DataSource.Factory http = buildHttp();
         // Pelis/series: envolvemos la red en una caché de disco. Directo: red directa (no tiene sentido cachear).
         DataSource.Factory source = http;
         if (resumable) {
@@ -239,7 +254,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void chooseTracks() {
-        new AlertDialog.Builder(this).setTitle("Pistas")
+        new AlertDialog.Builder(this, R.style.SofaDialog).setTitle("Pistas")
                 .setItems(new String[]{"Audio", "Subtítulos"}, (d, w) ->
                         pickTrack(w == 0 ? C.TRACK_TYPE_AUDIO : C.TRACK_TYPE_TEXT)).show();
     }
@@ -261,7 +276,7 @@ public final class PlayerActivity extends Activity {
         }
         if (trackType == C.TRACK_TYPE_TEXT) { labels.add("Desactivar"); overrides.add(null); }
         if (labels.isEmpty()) { labels.add("No hay pistas"); overrides.add(null); }
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, R.style.SofaDialog)
                 .setTitle(trackType == C.TRACK_TYPE_AUDIO ? "Audio" : "Subtítulos")
                 .setItems(labels.toArray(new String[0]), (d, w) -> {
                     TrackSelectionOverride ov = overrides.get(w);

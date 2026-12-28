@@ -3,4 +3,13 @@
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorBackground">@color/bg</item>
     </style>
+
+    <!-- Diálogos del reproductor: lo enfocado se resalta en AZUL (antes gris claro, poco visible). -->
+    <style name="SofaDialog" parent="Theme.AppCompat.Dialog.Alert">
+        <item name="colorAccent">@color/sel_blue</item>
+        <item name="colorControlHighlight">@color/sel_blue_hi</item>
+        <item name="android:colorControlHighlight">@color/sel_blue_hi</item>
+        <item name="android:windowBackground">@color/dialog_bg</item>
+        <item name="android:textColorPrimary">@color/text</item>
+    </style>
 </resources>
