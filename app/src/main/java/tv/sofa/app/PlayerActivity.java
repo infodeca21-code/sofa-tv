@@ -313,9 +313,9 @@ public final class PlayerActivity extends Activity {
             String m = root.getMessage();
             extra = " (" + root.getClass().getSimpleName() + (m != null ? ": " + (m.length() > 90 ? m.substring(0, 90) : m) : "") + ")";
         }
-        boolean jf = url != null && url.contains("/Videos/");
+        boolean jf = authHeader != null && !authHeader.isEmpty();
         if (jf) {
-            error.setText("No se puede reproducir «" + title + "»" + extra + ".\nComprueba que estás en la red de Jarvis (o con la VPN) y que el formato del archivo es compatible.");
+            error.setText("No se puede reproducir «" + title + "»" + extra + ".\nComprueba que Jarvis está encendido y accesible, y que el formato del archivo es compatible.");
         } else {
             error.setText("No se puede reproducir «" + title + "»" + extra + ".\nSi usas VPN: prueba a cambiar de país en Surfshark; el proveedor puede bloquear algunas IP de VPN.");
         }

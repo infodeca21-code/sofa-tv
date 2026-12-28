@@ -103,7 +103,9 @@ final class Jellyfin {
     }
 
     static String streamUrl(String host, String token, String itemId) {
-        return normHost(host) + "/Videos/" + itemId + "/stream?static=true&api_key=" + token;
+        // Descarga directa del archivo original: manda Content-Length y soporta rangos bien.
+        // (El endpoint /Videos/.../stream?static=true va «chunked» y provoca errores 416.)
+        return normHost(host) + "/Items/" + itemId + "/Download?api_key=" + token;
     }
 
     /** Resuelve una url «jf:movie:id» / «jf:play:id» a la URL real de reproducción. */
