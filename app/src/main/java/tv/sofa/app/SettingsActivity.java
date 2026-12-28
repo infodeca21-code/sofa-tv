@@ -202,7 +202,12 @@ public final class SettingsActivity extends Activity {
                         try {
                             String[] s = Jellyfin.authenticate(h, u, p);
                             app.store.setJellyfin(Jellyfin.normHost(h), u, s[0], s[1]);
-                            runOnUiThread(() -> { HomeActivity.needsRebuild = true; toast("Jellyfin conectado"); render(); reloadList(); });
+                            int n = 0;
+                            try { n = Jellyfin.catalog(Jellyfin.normHost(h), s[0], s[1]).size(); }
+                            catch (Exception ex) { app.logError("jellyfin-cat", ex); }
+                            final int count = n;
+                            runOnUiThread(() -> { HomeActivity.needsRebuild = true;
+                                toast("Jellyfin conectado · " + count + " títulos"); render(); reloadList(); });
                         } catch (Exception e) {
                             app.logError("jellyfin", e);
                             String msg = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();

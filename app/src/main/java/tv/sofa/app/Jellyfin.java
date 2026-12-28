@@ -66,7 +66,7 @@ final class Jellyfin {
                             String type, Item.Kind kind, String prefix) throws Exception {
         String u = host + "/Users/" + userId + "/Items?IncludeItemTypes=" + type
                 + "&Recursive=true&Fields=ProductionYear&SortBy=SortName&Limit=5000&api_key=" + token;
-        JSONArray a = new JSONObject(get(u)).optJSONArray("Items");
+        JSONArray a = new JSONObject(get(u, token)).optJSONArray("Items");
         if (a == null) return;
         for (int i = 0; i < a.length(); i++) {
             JSONObject it = a.getJSONObject(i);
@@ -82,7 +82,7 @@ final class Jellyfin {
     static List<Item> episodes(String host, String token, String userId, String seriesId) throws Exception {
         host = normHost(host);
         String u = host + "/Shows/" + seriesId + "/Episodes?userId=" + userId + "&api_key=" + token;
-        JSONArray a = new JSONObject(get(u)).optJSONArray("Items");
+        JSONArray a = new JSONObject(get(u, token)).optJSONArray("Items");
         List<Item> out = new ArrayList<>();
         if (a == null) return out;
         for (int i = 0; i < a.length(); i++) {
@@ -108,10 +108,16 @@ final class Jellyfin {
         return streamUrl(host, token, id);
     }
 
-    private static String get(String url) throws Exception {
+    private static String get(String url, String token) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(10000); c.setReadTimeout(20000);
-        if (c.getResponseCode() != 200) throw new IllegalStateException("jf_" + c.getResponseCode());
+        // Token por cabecera: las versiones nuevas de Jellyfin ya no aceptan api_key por URL.
+        String auth = "MediaBrowser Token=\"" + token + "\", Client=\"SofaTV\", Device=\"AndroidTV\", DeviceId=\"sofatv\", Version=\"1.0\"";
+        c.setRequestProperty("Authorization", auth);
+        c.setRequestProperty("X-Emby-Authorization", auth);
+        c.setRequestProperty("X-Emby-Token", token);
+        c.setRequestProperty("Accept", "application/json");
+        if (c.getResponseCode() != 200) throw new IllegalStateException("jf_" + c.getResponseCode() + " " + readErr(c));
         return read(c);
     }
 
