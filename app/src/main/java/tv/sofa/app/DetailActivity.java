@@ -171,12 +171,14 @@ public final class DetailActivity extends Activity {
                     names[i] = currentEpisodes.get(i).name;
                 }
             }
-            launchJellyfin(it.url.substring(it.url.indexOf(':', 3) + 1), it.name, ids, names, Math.max(0, idx));
+            String epId = it.url.substring(it.url.indexOf(':', 3) + 1);
+            launchJellyfin(epId, it.name, "jf:play:" + epId, url, ids, names, Math.max(0, idx));
             return;
         }
         Intent in = new Intent(this, PlayerActivity.class)
                 .putExtra(PlayerActivity.URL, resolveUrl(it.url)).putExtra(PlayerActivity.TITLE, it.name)
-                .putExtra(PlayerActivity.RESUMABLE, true);
+                .putExtra(PlayerActivity.RESUMABLE, true)
+                .putExtra(PlayerActivity.SERIES_KEY, url);   // % de la serie en «Continuar viendo»
         if (currentEpisodes != null) {
             int idx = currentEpisodes.indexOf(it);
             String[] urls = new String[currentEpisodes.size()];
@@ -202,11 +204,12 @@ public final class DetailActivity extends Activity {
     }
 
     private void launchJellyfin(String itemId, String itemTitle) {
-        launchJellyfin(itemId, itemTitle, null, null, -1);
+        launchJellyfin(itemId, itemTitle, "jf:movie:" + itemId, null, null, null, -1);
     }
 
     /** Resuelve la URL de reproducción de Jellyfin (HLS) en segundo plano y abre el reproductor. */
-    private void launchJellyfin(String itemId, String itemTitle, String[] epIds, String[] epTitles, int epIndex) {
+    private void launchJellyfin(String itemId, String itemTitle, String posKey, String seriesKey,
+                                String[] epIds, String[] epTitles, int epIndex) {
         android.widget.Toast.makeText(this, "Preparando…", android.widget.Toast.LENGTH_SHORT).show();
         App app = App.get(this);
         IO.execute(() -> {
@@ -216,7 +219,9 @@ public final class DetailActivity extends Activity {
                 main.post(() -> {
                     Intent in = new Intent(this, PlayerActivity.class)
                             .putExtra(PlayerActivity.URL, playUrl).putExtra(PlayerActivity.TITLE, itemTitle)
-                            .putExtra(PlayerActivity.RESUMABLE, true).putExtra(PlayerActivity.AUTH, auth);
+                            .putExtra(PlayerActivity.RESUMABLE, true).putExtra(PlayerActivity.AUTH, auth)
+                            .putExtra(PlayerActivity.POS_KEY, posKey);
+                    if (seriesKey != null) in.putExtra(PlayerActivity.SERIES_KEY, seriesKey);
                     if (epIds != null) in.putExtra(PlayerActivity.EP_IDS, epIds)
                             .putExtra(PlayerActivity.EP_TITLES, epTitles)
                             .putExtra(PlayerActivity.EP_INDEX, epIndex);

@@ -171,22 +171,24 @@ public class CoreTest {
     @Test public void genres() {
         assertEquals("Terror", Genres.of("ES - PELÍCULAS TERROR"));
         assertEquals("Documental", Genres.of("ES - DOCUMENTALES"));
-        assertEquals("Infantil y familia", Genres.of("ES - INFANTILES Y FAMILIAS"));
-        assertEquals("Año 2026", Genres.of("ES - PELÍCULAS 2026"));
-        assertEquals("Otras", Genres.of("ES - PELÍCULAS SUBTITLES"));
+        assertEquals("Suspense", Genres.of("ES - THRILLER"));
+        assertEquals("Psicológico", Genres.of("ES - PSICOLÓGICO"));
+        assertEquals("Otras", Genres.of("ES - PELÍCULAS 2026"));   // el año ya no sale de la categoría
 
         java.util.LinkedHashMap<String, java.util.List<Item>> cat = new java.util.LinkedHashMap<>();
-        cat.put("ES - PELÍCULAS 2026", java.util.Arrays.asList(movie("a"), movie("b")));
-        cat.put("ES - PELÍCULAS TERROR", java.util.Arrays.asList(movie("c"), movie("a")));   // «a» duplicada
-        cat.put("ES - COMEDIA", java.util.Arrays.asList(movie("d")));
+        cat.put("ES - PELÍCULAS TERROR", java.util.Arrays.asList(movieY("a", 2020), movieY("b", 2026)));
+        cat.put("ES - COMEDIA ESPAÑOLA", java.util.Arrays.asList(movieY("c", 2026)));
         java.util.Map<String, java.util.List<Item>> g = Genres.group(cat);
-        // Años primero (2026 arriba), luego géneros
-        assertEquals("[Año 2026, Terror, Comedia]", g.keySet().toString());
-        assertEquals(2, g.get("Terror").size());   // c y a (sin duplicar con 2026)
-        assertEquals(2, g.get("Año 2026").size());
+        // Españolas antes que géneros; luego años desc (del título)
+        assertEquals("[Españolas, Terror, Comedia, Año 2026, Año 2020]", g.keySet().toString());
+        assertEquals(1, g.get("Españolas").size());   // la comedia española
+        assertEquals(2, g.get("Terror").size());
+        assertEquals(2, g.get("Año 2026").size());     // b (terror) y c (comedia esp)
+        assertEquals(1, g.get("Año 2020").size());
     }
 
     static Item movie(String id) { return new Item("Peli " + id, "", "cat", "http://s/movie/u/p/" + id + ".mkv", "", Item.Kind.MOVIE); }
+    static Item movieY(String id, int year) { return new Item("Peli " + id + " (" + year + ")", "", "cat", "http://s/movie/u/p/" + id + ".mkv", "", Item.Kind.MOVIE); }
 
     @Test public void xtreamApi() {
         assertTrue(XtreamApi.looksXtream("https://pro.ffibo.xyz/get.php?username=a&password=b&type=m3u_plus"));

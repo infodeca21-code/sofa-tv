@@ -172,6 +172,24 @@ public final class Store {
 
     public void clearPosition(String url) { savePosition(url, 0, 1); }
 
+    /** % visto (1-99) de una peli/serie empezada, o 0 si no hay progreso o no se sabe la duración. */
+    public int getPercent(String url) {
+        if (url == null || url.isEmpty()) return 0;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(p.getString("positions", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject o = a.getJSONObject(i);
+                if (url.equals(o.optString("u"))) {
+                    long pos = o.optLong("p"), dur = o.optLong("d");
+                    if (dur <= 0 || pos <= 0) return 0;
+                    int pct = (int) (pos * 100 / dur);
+                    return Math.max(1, Math.min(99, pct));
+                }
+            }
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
     // --- Jellyfin (mi biblioteca) ---
     public String jfHost() { return p.getString("jf_host", ""); }
     public String jfUser() { return p.getString("jf_user", ""); }

@@ -1,6 +1,7 @@
 package tv.sofa.app;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -8,6 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -21,11 +23,13 @@ import tv.sofa.app.core.Item;
 final class Cards extends RecyclerView.Adapter<Cards.VH> {
     interface OnPick { void pick(Item item); }
     interface OnLong { void onLong(Item item); }
+    interface Progress { int percentOf(Item item); }   // 0 = sin barra
 
     private final List<Item> items;
     private final OnPick onPick;
     private final boolean poster;
     private OnLong onLong;
+    private Progress progress;
 
     Cards(List<Item> items, OnPick onPick) { this(items, onPick, false); }
 
@@ -34,6 +38,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     }
 
     Cards onLong(OnLong l) { this.onLong = l; return this; }
+    Cards progress(Progress p) { this.progress = p; return this; }
 
     @Override public int getItemCount() { return items.size(); }
 
@@ -62,12 +67,26 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
         FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         np.gravity = Gravity.BOTTOM; card.addView(name, np);
 
-        return new VH(card, logo, name);
+        // Barra de progreso de «Continuar viendo», pegada al borde inferior de la carátula.
+        ProgressBar bar = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(100);
+        bar.setProgressTintList(ColorStateList.valueOf(0xFFFFB545));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(0x66FFFFFF));
+        bar.setVisibility(View.GONE);
+        int barH = (int) (6 * d);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, barH);
+        bp.gravity = Gravity.TOP; bp.topMargin = Math.max(0, imgH - barH); bp.leftMargin = pad; bp.rightMargin = pad;
+        card.addView(bar, bp);
+
+        return new VH(card, logo, name, bar);
     }
 
     @Override public void onBindViewHolder(@NonNull VH h, int pos) {
         Item it = items.get(pos);
         h.name.setText(it.name);
+        int p = progress == null ? 0 : progress.percentOf(it);
+        if (p > 0) { h.bar.setVisibility(View.VISIBLE); h.bar.setProgress(p); }
+        else h.bar.setVisibility(View.GONE);
         if (it.logo == null || it.logo.isEmpty()) {
             h.logo.setImageDrawable(null);
             h.logo.setBackgroundColor(0xFF232C3E);   // marcador cuando no hay carátula
@@ -101,7 +120,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     }
 
     static final class VH extends RecyclerView.ViewHolder {
-        final ImageView logo; final TextView name;
-        VH(View v, ImageView logo, TextView name) { super(v); this.logo = logo; this.name = name; }
+        final ImageView logo; final TextView name; final ProgressBar bar;
+        VH(View v, ImageView logo, TextView name, ProgressBar bar) { super(v); this.logo = logo; this.name = name; this.bar = bar; }
     }
 }

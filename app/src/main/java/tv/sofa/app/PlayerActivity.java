@@ -52,6 +52,8 @@ public final class PlayerActivity extends Activity {
     public static final String EP_URLS = "ep_urls", EP_TITLES = "ep_titles", EP_INDEX = "ep_index";
     public static final String EP_IDS = "ep_ids";   // ids de episodios Jellyfin (se resuelven al vuelo)
     public static final String AUTH = "auth";   // cabecera Authorization (Jellyfin)
+    public static final String POS_KEY = "pos_key";       // clave estable para guardar/leer la posición
+    public static final String SERIES_KEY = "series_key"; // clave de la serie (para el % en «Continuar viendo»)
 
     private ExoPlayer player;
     private PlayerView view;
@@ -67,6 +69,7 @@ public final class PlayerActivity extends Activity {
     private String[] epUrls, epTitles, epIds;   // episodios de la temporada (para «siguiente capítulo»)
     private int epIndex = -1;
     private String authHeader;           // cabecera Authorization para Jellyfin (si aplica)
+    private String posKey, seriesKey;    // claves estables para la posición / el % de la serie
 
     private int resizeIdx = 0;
     private static final int[] RESIZE = {
@@ -125,6 +128,7 @@ public final class PlayerActivity extends Activity {
         if (epIds != null) {
             // Jellyfin: resolver el HLS del siguiente capítulo en segundo plano.
             final String id = epIds[epIndex];
+            posKey = "jf:play:" + id;   // clave estable del episodio (la URL HLS cambia cada vez)
             new Thread(() -> {
                 try {
                     String u = Jellyfin.playbackUrl(app().store.jfHost(), app().store.jfToken(), app().store.jfUserId(), id);
@@ -134,6 +138,7 @@ public final class PlayerActivity extends Activity {
                 }
             }).start();
         } else {
+            posKey = epUrls[epIndex];   // IPTV: la propia URL es estable
             swapTo(epUrls[epIndex]);
         }
     }
@@ -163,6 +168,9 @@ public final class PlayerActivity extends Activity {
         epIds = getIntent().getStringArrayExtra(EP_IDS);
         epIndex = getIntent().getIntExtra(EP_INDEX, -1);
         authHeader = getIntent().getStringExtra(AUTH);
+        posKey = getIntent().getStringExtra(POS_KEY);
+        if (posKey == null || posKey.isEmpty()) posKey = url;   // por defecto, la propia URL
+        seriesKey = getIntent().getStringExtra(SERIES_KEY);
 
         view = new PlayerView(this);
         view.setBackgroundColor(0xFF000000);
@@ -191,7 +199,7 @@ public final class PlayerActivity extends Activity {
         root.addView(nextBtn, nbp);
         setContentView(root);
 
-        long saved = resumable ? app().store.getPosition(url) : 0;
+        long saved = resumable ? app().store.getPosition(posKey) : 0;
         if (saved > 10000) askResume(saved);
         else { startAtMs = 0; start(); }
     }
@@ -243,7 +251,7 @@ public final class PlayerActivity extends Activity {
                 .setPositiveButton("Continuar " + fmt(saved), (d, w) -> { startAtMs = saved; start(); })
                 .setNegativeButton("Desde el principio", (d, w) -> {
                     startAtMs = 0;
-                    app().store.clearPosition(url);
+                    app().store.clearPosition(posKey);
                     start();
                 })
                 .show();
@@ -311,7 +319,7 @@ public final class PlayerActivity extends Activity {
             player.setPlayWhenReady(true);
             return;
         }
-        if (resumable) app().store.clearPosition(url);   // fin de verdad: olvidar posición
+        if (resumable) app().store.clearPosition(posKey);   // fin de verdad: olvidar posición
         if (hasNext()) playNext();                        // serie: encadenar el siguiente capítulo
     }
 
@@ -357,7 +365,12 @@ public final class PlayerActivity extends Activity {
         if (!resumable || player == null) return;
         long pos = player.getCurrentPosition();
         long dur = player.getDuration();
-        if (pos > 0) { lastPos = pos; app().store.savePosition(url, pos, dur > 0 ? dur : 0); }
+        if (pos > 0) {
+            lastPos = pos;
+            long d = dur > 0 ? dur : 0;
+            app().store.savePosition(posKey, pos, d);
+            if (seriesKey != null && !seriesKey.isEmpty()) app().store.savePosition(seriesKey, pos, d);
+        }
     }
 
     /** Menú de pistas: botón MENÚ del mando → audio y subtítulos. */

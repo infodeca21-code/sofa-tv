@@ -53,6 +53,7 @@ public final class HomeActivity extends Activity {
             if (!connecting) chooseListForVpn(active);
         });
         watchVpn();
+        Updater.check(this);   // avisa si hay una versión nueva en GitHub
     }
 
     /** Navegación con el mando entre las tres columnas, para que izquierda/derecha no se salgan. */
@@ -432,7 +433,9 @@ public final class HomeActivity extends Activity {
         java.util.List<Item> rec = app.store.recents();
         if (rec.isEmpty()) { showStatus("Aún no has visto nada."); return; }
         status.setVisibility(View.GONE);
-        gridView.setAdapter(new Cards(rec, this::play).onLong(this::addToFavorites));
+        gridView.setAdapter(new Cards(rec, this::play, true)
+                .progress(it -> app.store.getPercent(it.url))
+                .onLong(this::addToFavorites));
     }
 
     private void showFavorites() {
