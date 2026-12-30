@@ -32,6 +32,7 @@ public final class DetailActivity extends Activity {
 
     private TextView meta, plot;
     private RecyclerView seasonsView, episodesGrid;
+    private String seriesUrl;   // URL/clave estable de la serie (para el % en «Continuar viendo»)
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getAction() == KeyEvent.ACTION_DOWN && seasonsView != null && episodesGrid != null) {
@@ -64,6 +65,7 @@ public final class DetailActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         String url = getIntent().getStringExtra(URL);
+        seriesUrl = url;
         String title = getIntent().getStringExtra(TITLE);
         String logo = getIntent().getStringExtra(LOGO);
         Item.Kind kind = Item.Kind.valueOf(getIntent().getStringExtra(KIND));
@@ -172,13 +174,13 @@ public final class DetailActivity extends Activity {
                 }
             }
             String epId = it.url.substring(it.url.indexOf(':', 3) + 1);
-            launchJellyfin(epId, it.name, "jf:play:" + epId, url, ids, names, Math.max(0, idx));
+            launchJellyfin(epId, it.name, "jf:play:" + epId, seriesUrl, ids, names, Math.max(0, idx));
             return;
         }
         Intent in = new Intent(this, PlayerActivity.class)
                 .putExtra(PlayerActivity.URL, resolveUrl(it.url)).putExtra(PlayerActivity.TITLE, it.name)
                 .putExtra(PlayerActivity.RESUMABLE, true)
-                .putExtra(PlayerActivity.SERIES_KEY, url);   // % de la serie en «Continuar viendo»
+                .putExtra(PlayerActivity.SERIES_KEY, seriesUrl);   // % de la serie en «Continuar viendo»
         if (currentEpisodes != null) {
             int idx = currentEpisodes.indexOf(it);
             String[] urls = new String[currentEpisodes.size()];
