@@ -43,6 +43,8 @@ public final class HomeActivity extends Activity {
     private int yearFrom, yearTo;            // filtro de año (0,0 = todos); solo aplica en modo Géneros
     private int selectedGroupIndex;          // carpeta seleccionada (para conservarla al refrescar)
     private Rail sectionsRail;               // barra de secciones (horizontal)
+    private int lastGridPos = -1;            // posición en la parrilla al abrir algo
+    private boolean restoreGrid;             // al volver, devolver el foco a esa posición
     // Continuar viendo en dos bloques
     private List<List<Item>> recBlocks;
     static boolean needsRebuild = false;   // lo pone Ajustes al conectar/quitar Jellyfin
@@ -82,6 +84,8 @@ public final class HomeActivity extends Activity {
                 return super.dispatchKeyEvent(e);
             // Foco perdido (tras recargar una lista) + flecha: recupéralo en el contenido; nunca se escapa a VPN.
             if (f == null && arrow) { if (!tryFocus(groupsView) && !tryFocus(gridView)) tryFocus(sectionsView); return true; }
+            // Desde VPN/Ajustes, ABAJO baja a la barra de secciones (y desde ahí a las carpetas y la parrilla).
+            if ((f == vpnBtn || f == settingsBtn) && k == KeyEvent.KEYCODE_DPAD_DOWN) { focus(sectionsView); return true; }
 
             // 1) Cabecera de carpetas (toggle Categorías/Géneros + filtro de año).
             if (f != null && (f == btnCat || f == btnGen || f == btnYear)) {
@@ -283,7 +287,25 @@ public final class HomeActivity extends Activity {
         // Excepción: si acabas de ver algo y la fila «Continuar viendo» aún no está, la añadimos.
         boolean hasCont = SECTION_LABELS.contains("Continuar viendo");
         boolean wantCont = !app.store.recents().isEmpty();
-        if (hasCont != wantCont && app.repo.current() != null) reloadSections();
+        if (hasCont != wantCont && app.repo.current() != null) { reloadSections(); return; }
+        // Al volver de un canal/película, devuelve el foco a la parrilla donde estabas (no a VPN).
+        if (restoreGrid) { restoreGrid = false; restoreGridFocus(); }
+    }
+
+    private void restoreGridFocus() {
+        if (gridView == null || lastGridPos < 0) return;
+        gridView.post(() -> {
+            if (gridView.getAdapter() != null && gridView.getAdapter().getItemCount() > 0) {
+                int p = Math.max(0, Math.min(lastGridPos, gridView.getAdapter().getItemCount() - 1));
+                moveFocus(gridView, p);
+            }
+        });
+    }
+
+    /** Recuerda dónde estás en la parrilla antes de abrir algo, para volver al mismo sitio. */
+    private void rememberGridPos() {
+        int p = adapterPos(gridView, getCurrentFocus());
+        if (p != RecyclerView.NO_POSITION) { lastGridPos = p; restoreGrid = true; }
     }
 
     // ---------- Interfaz ----------
@@ -961,6 +983,7 @@ public final class HomeActivity extends Activity {
 
     /** En «Continuar viendo»: las pelis se retoman directo; las series abren su ficha para elegir capítulo. */
     private void playRecent(Item it) {
+        rememberGridPos();
         if (it.kind == Item.Kind.SERIES) { openDetail(it); return; }
         resumeMovie(it);
     }
@@ -1052,6 +1075,7 @@ public final class HomeActivity extends Activity {
             Toast.makeText(this, "Este contenido no está en la lista activa", Toast.LENGTH_SHORT).show();
             return;
         }
+        rememberGridPos();
         app.store.addRecent(it);
         if (it.kind == Item.Kind.MOVIE || it.kind == Item.Kind.SERIES) {
             startActivity(new Intent(this, DetailActivity.class)
