@@ -383,6 +383,11 @@ public final class HomeActivity extends Activity {
 
         sectionsView.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         groupsView.setLayoutManager(new LinearLayoutManager(this));
+        // CLAVE (Android TV): sin animación de cambio, para que notifyItemChanged/notifyDataSetChanged
+        // NO sustituya la vista enfocada por una copia y, por tanto, NO se pierda el foco (que se escapaba a VPN).
+        sectionsView.setItemAnimator(null);
+        groupsView.setItemAnimator(null);
+        gridView.setItemAnimator(null);
     }
 
     private RecyclerView column(LinearLayout parent, int width, int bg) {
