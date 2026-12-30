@@ -75,6 +75,9 @@ public final class HomeActivity extends Activity {
         if (e.getAction() == KeyEvent.ACTION_DOWN && sectionsView != null) {
             int k = e.getKeyCode();
             View f = getCurrentFocus();
+            // OK/Enter SIEMPRE pasa a la vista enfocada (para que el clic seleccione sección, modo, etc.).
+            if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER)
+                return super.dispatchKeyEvent(e);
             // 1) Cabecera de carpetas (toggle Categorías/Géneros + filtro de año).
             if (f != null && (f == btnCat || f == btnGen || f == btnYear)) {
                 if (k == KeyEvent.KEYCODE_DPAD_UP) { focus(sectionsView); return true; }
