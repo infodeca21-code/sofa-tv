@@ -187,6 +187,22 @@ public class CoreTest {
         assertEquals(1, g.get("Año 2020").size());
     }
 
+    @Test public void epg() {
+        String t1 = java.util.Base64.getEncoder().encodeToString("Telediario".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String t2 = java.util.Base64.getEncoder().encodeToString("Película".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String json = "{\"epg_listings\":["
+                + "{\"title\":\"" + t1 + "\",\"start_timestamp\":\"1000\",\"stop_timestamp\":\"2000\"},"
+                + "{\"title\":\"" + t2 + "\",\"start_timestamp\":\"2000\",\"stop_timestamp\":\"3000\"}]}";
+        java.util.List<Epg.Prog> ps = Epg.parseShort(json);
+        assertEquals(2, ps.size());
+        assertEquals("Telediario", ps.get(0).title);
+        Epg.Prog now = Epg.nowAt(ps, 1500);
+        assertEquals("Telediario", now.title);
+        assertEquals(50, Epg.percent(now, 1500));
+        assertEquals("Película", Epg.nextAt(ps, 1500).title);
+        assertEquals("123", XtreamApi.streamId("http://h/live/u/p/123.ts"));
+    }
+
     static Item movie(String id) { return new Item("Peli " + id, "", "cat", "http://s/movie/u/p/" + id + ".mkv", "", Item.Kind.MOVIE); }
     static Item movieY(String id, int year) { return new Item("Peli " + id + " (" + year + ")", "", "cat", "http://s/movie/u/p/" + id + ".mkv", "", Item.Kind.MOVIE); }
 

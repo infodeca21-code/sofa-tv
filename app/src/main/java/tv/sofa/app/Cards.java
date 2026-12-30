@@ -23,12 +23,14 @@ import tv.sofa.app.core.Item;
 final class Cards extends RecyclerView.Adapter<Cards.VH> {
     interface OnPick { void pick(Item item); }
     interface OnLong { void onLong(Item item); }
+    interface OnFocus { void onFocus(Item item); }
     interface Progress { int percentOf(Item item); }   // 0 = sin barra
 
     private final List<Item> items;
     private final OnPick onPick;
     private final boolean poster;
     private OnLong onLong;
+    private OnFocus onFocus;
     private Progress progress;
 
     Cards(List<Item> items, OnPick onPick) { this(items, onPick, false); }
@@ -38,6 +40,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     }
 
     Cards onLong(OnLong l) { this.onLong = l; return this; }
+    Cards onFocus(OnFocus f) { this.onFocus = f; return this; }
     Cards progress(Progress p) { this.progress = p; return this; }
 
     @Override public int getItemCount() { return items.size(); }
@@ -101,6 +104,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
             h.name.setTextColor(has ? 0xFF1C1405 : 0xFFEEF1F6);
             h.name.setTypeface(null, has ? Typeface.BOLD : Typeface.NORMAL);
             v.animate().scaleX(has ? 1.08f : 1f).scaleY(has ? 1.08f : 1f).setDuration(120).start();
+            if (has && onFocus != null) onFocus.onFocus(it);
         });
         card.setOnClickListener(v -> onPick.pick(it));
         card.setOnLongClickListener(v -> { if (onLong != null) { onLong.onLong(it); return true; } return false; });

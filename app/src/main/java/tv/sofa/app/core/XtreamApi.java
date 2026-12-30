@@ -38,6 +38,25 @@ public final class XtreamApi {
         }
     }
 
+    /** URL de la guía corta (ahora/después) de un canal. */
+    public static String shortEpgUrl(String base, String user, String pass, String streamId, int limit) {
+        try {
+            return base + "/player_api.php?username=" + URLEncoder.encode(user, "UTF-8")
+                    + "&password=" + URLEncoder.encode(pass, "UTF-8")
+                    + "&action=get_short_epg&stream_id=" + streamId + "&limit=" + limit;
+        } catch (UnsupportedEncodingException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Extrae el stream_id de la URL de un canal en directo (…/live/u/p/ID.ts). */
+    public static String streamId(String liveUrl) {
+        if (liveUrl == null) return "";
+        String file = liveUrl.substring(liveUrl.lastIndexOf('/') + 1);
+        int dot = file.indexOf('.');
+        return dot > 0 ? file.substring(0, dot) : file;
+    }
+
     /** id de categoría -> nombre. */
     public static Map<String, String> categories(String json) {
         Map<String, String> out = new LinkedHashMap<>();

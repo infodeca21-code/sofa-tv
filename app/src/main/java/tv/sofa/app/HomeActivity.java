@@ -31,7 +31,7 @@ import tv.sofa.app.core.Slot;
 /** Pantalla principal: VPN arriba, secciones a la izquierda, categorías y contenido. */
 public final class HomeActivity extends Activity {
     private App app;
-    private TextView vpnBtn, listTag, status;
+    private TextView vpnBtn, listTag, status, epgPanel;
     private Button settingsBtn;
     private RecyclerView sectionsView, groupsView, gridView;
     static boolean needsRebuild = false;   // lo pone Ajustes al conectar/quitar Jellyfin
@@ -244,9 +244,20 @@ public final class HomeActivity extends Activity {
         groupsView = column(body, 380, 0xFF13203A);
         gridView = new RecyclerView(this);
         gridView.setLayoutManager(new GridLayoutManager(this, 4));
-        gridView.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1f));
         gridView.setPadding(20, 20, 20, 20);
-        body.addView(gridView);
+        // Columna derecha: panel de guía (EPG, solo TV en directo) encima de la rejilla.
+        LinearLayout right = new LinearLayout(this);
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setLayoutParams(new LinearLayout.LayoutParams(0, -1, 1f));
+        epgPanel = new TextView(this);
+        epgPanel.setTextColor(0xFFCFE3FF); epgPanel.setTextSize(15);
+        epgPanel.setPadding(28, 14, 28, 14);
+        epgPanel.setBackgroundColor(0xFF10203A);
+        epgPanel.setVisibility(View.GONE);
+        right.addView(epgPanel, new LinearLayout.LayoutParams(-1, -2));
+        gridView.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
+        right.addView(gridView);
+        body.addView(right);
         root.addView(body);
 
         status = new TextView(this);
@@ -394,12 +405,78 @@ public final class HomeActivity extends Activity {
         try {
             final List<Item> items = currentGroups == null ? null : currentGroups.get(groupNames.get(index));
             final boolean poster = posterGrid;
+            final boolean live = section == Catalog.Part.LIVE;
+            if (!live) hideEpg();
             gridView.post(() -> {
-                try { gridView.setAdapter(items == null ? null : new Cards(items, this::play, poster).onLong(this::addToFavorites)); }
-                catch (Throwable t) { app.logError("showGroup", t); }
+                try {
+                    if (items == null) { gridView.setAdapter(null); return; }
+                    Cards cards = new Cards(items, this::play, poster).onLong(this::addToFavorites);
+                    if (live) cards.onFocus(this::onLiveFocus);
+                    gridView.setAdapter(cards);
+                } catch (Throwable t) { app.logError("showGroup", t); }
             });
         } catch (Throwable t) { app.logError("showGroup", t); }
     }
+
+    // --- Guía de TV (EPG) para el directo ---
+    private final java.util.Map<String, java.util.List<tv.sofa.app.core.Epg.Prog>> epgCache = new java.util.HashMap<>();
+    private final java.util.Map<String, Long> epgWhen = new java.util.HashMap<>();
+    private final android.os.Handler epgHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private String epgFocused;   // canal cuya guía se está mostrando
+
+    /** Al enfocar un canal en directo: muestra ahora/después (con pequeño retardo para no saturar). */
+    private void onLiveFocus(Item ch) {
+        final String id = tv.sofa.app.core.XtreamApi.streamId(ch.url);
+        epgFocused = id;
+        epgHandler.removeCallbacksAndMessages(null);
+        java.util.List<tv.sofa.app.core.Epg.Prog> cached = epgCache.get(id);
+        Long when = epgWhen.get(id);
+        if (cached != null && when != null && System.currentTimeMillis() - when < 300000) {
+            renderEpg(ch.name, cached);   // caché fresca (<5 min)
+        } else {
+            epgPanel.setVisibility(View.VISIBLE);
+            epgPanel.setText(ch.name + "\nCargando guía…");
+            epgHandler.postDelayed(() -> fetchEpg(id, ch.name), 350);
+        }
+    }
+
+    private void fetchEpg(String streamId, String channelName) {
+        final String listUrl = app.store.listUrl(app.repo.currentSlot() == null ? Slot.NORMAL : app.repo.currentSlot());
+        if (!tv.sofa.app.core.XtreamApi.looksXtream(listUrl)) { epgPanel.setVisibility(View.GONE); return; }
+        new Thread(() -> {
+            try {
+                String base = tv.sofa.app.core.XtreamApi.base(listUrl);
+                String url = tv.sofa.app.core.XtreamApi.shortEpgUrl(base, app.store.user(), app.store.pass(), streamId, 4);
+                String json = Http.get(url);
+                java.util.List<tv.sofa.app.core.Epg.Prog> list = tv.sofa.app.core.Epg.parseShort(json);
+                epgCache.put(streamId, list); epgWhen.put(streamId, System.currentTimeMillis());
+                runOnUiThread(() -> { if (streamId.equals(epgFocused)) renderEpg(channelName, list); });
+            } catch (Exception e) {
+                runOnUiThread(() -> { if (streamId.equals(epgFocused)) { epgPanel.setVisibility(View.VISIBLE); epgPanel.setText(channelName + "\n(sin guía disponible)"); } });
+            }
+        }).start();
+    }
+
+    private void renderEpg(String channelName, java.util.List<tv.sofa.app.core.Epg.Prog> list) {
+        long now = System.currentTimeMillis() / 1000;
+        tv.sofa.app.core.Epg.Prog cur = tv.sofa.app.core.Epg.nowAt(list, now);
+        tv.sofa.app.core.Epg.Prog nxt = tv.sofa.app.core.Epg.nextAt(list, now);
+        StringBuilder s = new StringBuilder(channelName);
+        if (cur != null) s.append("\nAhora  ").append(hhmm(cur.start)).append("  ").append(cur.title)
+                .append("   ").append(tv.sofa.app.core.Epg.percent(cur, now)).append("%");
+        if (nxt != null) s.append("\nLuego  ").append(hhmm(nxt.start)).append("  ").append(nxt.title);
+        if (cur == null && nxt == null) s.append("\n(sin guía disponible)");
+        epgPanel.setText(s.toString());
+        epgPanel.setVisibility(View.VISIBLE);
+    }
+
+    private static final java.text.SimpleDateFormat HHMM = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault());
+    private static String hhmm(long epochSec) {
+        if (epochSec <= 0) return "--:--";
+        return HHMM.format(new java.util.Date(epochSec * 1000));
+    }
+
+    private void hideEpg() { epgFocused = null; epgHandler.removeCallbacksAndMessages(null); if (epgPanel != null) epgPanel.setVisibility(View.GONE); }
 
     private void addToFavorites(Item it) {
         if (it.url.isEmpty() && it.episodes == null) return;
@@ -428,7 +505,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void showRecents() {
-        section = null; posterGrid = false;
+        section = null; posterGrid = false; hideEpg();
         groupsView.setAdapter(null);
         java.util.List<Item> rec = app.store.recents();
         if (rec.isEmpty()) { showStatus("Aún no has visto nada."); return; }
@@ -439,7 +516,7 @@ public final class HomeActivity extends Activity {
     }
 
     private void showFavorites() {
-        section = null;
+        section = null; hideEpg();
         tv.sofa.app.core.Favorites favs = app.store.favorites();
         posterGrid = false;
         groupNames = new ArrayList<>();
