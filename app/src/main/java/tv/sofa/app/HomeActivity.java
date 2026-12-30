@@ -74,6 +74,29 @@ public final class HomeActivity extends Activity {
         if (e.getAction() == KeyEvent.ACTION_DOWN && sectionsView != null) {
             int k = e.getKeyCode();
             View f = getCurrentFocus();
+            // Cabecera de carpetas (toggle Categorías/Géneros + filtro de año): navegación propia.
+            if (f != null && (f == btnCat || f == btnGen || f == btnYear)) {
+                if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (f != btnYear && btnYear != null && btnYear.getVisibility() == View.VISIBLE) btnYear.requestFocus();
+                    else focus(groupsView);
+                    return true;
+                }
+                if (k == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (f == btnYear) btnGen.requestFocus();
+                    else if (vpnBtn != null) vpnBtn.requestFocus();
+                    return true;
+                }
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (f == btnGen) btnCat.requestFocus();
+                    else if (f == btnCat) focus(sectionsView);
+                    return true;
+                }
+                if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (f == btnCat) btnGen.requestFocus();
+                    else if (f == btnGen && gridView.getAdapter() != null && gridView.getAdapter().getItemCount() > 0) focus(gridView);
+                    return true;
+                }
+            }
             if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
                 if (in(gridView, f)) {
                     Integer col = gridColumn(f);
@@ -102,8 +125,11 @@ public final class HomeActivity extends Activity {
                     if (pos == RecyclerView.NO_POSITION) { focus(pane); return true; }
                     if (k == KeyEvent.KEYCODE_DPAD_UP) {
                         int t = pos - span;
-                        if (t < 0) { if (vpnBtn != null) vpnBtn.requestFocus(); }
-                        else moveFocus(pane, t);
+                        if (t < 0) {
+                            View hb = pane == groupsView ? headerTop() : null;
+                            if (hb != null) hb.requestFocus();
+                            else if (vpnBtn != null) vpnBtn.requestFocus();
+                        } else moveFocus(pane, t);
                     } else {
                         int t = pos + span;
                         if (t < count) moveFocus(pane, t);
@@ -123,6 +149,13 @@ public final class HomeActivity extends Activity {
             v = par instanceof View ? (View) par : null;
         }
         return false;
+    }
+
+    /** Botón de la cabecera al que ir al subir desde la lista de carpetas (o null si no hay cabecera visible). */
+    private View headerTop() {
+        if (groupsHeader == null || groupsHeader.getVisibility() != View.VISIBLE) return null;
+        if (btnYear != null && btnYear.getVisibility() == View.VISIBLE) return btnYear;
+        return btnGen;
     }
 
     private void focus(RecyclerView rv) {
