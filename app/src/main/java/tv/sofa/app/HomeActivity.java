@@ -75,22 +75,24 @@ public final class HomeActivity extends Activity {
         if (e.getAction() == KeyEvent.ACTION_DOWN && sectionsView != null) {
             int k = e.getKeyCode();
             View f = getCurrentFocus();
+            boolean arrow = k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT
+                    || k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN;
             // OK/Enter SIEMPRE pasa a la vista enfocada (para que el clic seleccione sección, modo, etc.).
             if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER || k == KeyEvent.KEYCODE_NUMPAD_ENTER)
                 return super.dispatchKeyEvent(e);
+            // Foco perdido (tras recargar una lista) + flecha: recupéralo en el contenido; nunca se escapa a VPN.
+            if (f == null && arrow) { if (!tryFocus(groupsView) && !tryFocus(gridView)) tryFocus(sectionsView); return true; }
+
             // 1) Cabecera de carpetas (toggle Categorías/Géneros + filtro de año).
             if (f != null && (f == btnCat || f == btnGen || f == btnYear)) {
-                if (k == KeyEvent.KEYCODE_DPAD_UP) { focus(sectionsView); return true; }
-                if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (k == KeyEvent.KEYCODE_DPAD_UP) focus(sectionsView);
+                else if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (f != btnYear && btnYear != null && btnYear.getVisibility() == View.VISIBLE) btnYear.requestFocus();
                     else focus(groupsView);
-                    return true;
-                }
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (f == btnGen) btnCat.requestFocus(); return true; }
-                if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                } else if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (f == btnGen) btnCat.requestFocus(); }
+                else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     if (f == btnCat) btnGen.requestFocus();
                     else if (f == btnGen && gridHasItems()) focus(gridView);
-                    return true;
                 }
                 return true;
             }
@@ -98,9 +100,9 @@ public final class HomeActivity extends Activity {
             if (in(sectionsView, f)) {
                 int count = sectionsView.getAdapter() == null ? 0 : sectionsView.getAdapter().getItemCount();
                 int pos = adapterPos(sectionsView, f);
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (pos > 0) selectSection(pos - 1); return true; }
-                if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (pos != RecyclerView.NO_POSITION && pos + 1 < count) selectSection(pos + 1); return true; }
-                if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (pos > 0) selectSection(pos - 1); }
+                else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (pos != RecyclerView.NO_POSITION && pos + 1 < count) selectSection(pos + 1); }
+                else if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (pos != RecyclerView.NO_POSITION && pos < SECTION_LABELS.size()
                             && !SECTION_LABELS.get(pos).equals(getString(R.string.search))) {
                         if (sectionsRail != null) sectionsRail.setSelected(pos);
@@ -108,49 +110,46 @@ public final class HomeActivity extends Activity {
                         View hb = headerTop();
                         if (hb != null) hb.requestFocus(); else focus(groupsView);
                     }
-                    return true;
-                }
-                if (k == KeyEvent.KEYCODE_DPAD_UP) { if (vpnBtn != null) vpnBtn.requestFocus(); return true; }
+                } else if (k == KeyEvent.KEYCODE_DPAD_UP) { if (vpnBtn != null) vpnBtn.requestFocus(); }
                 return true;
             }
-            // 3) Carpetas (izquierda) y rejilla (derecha). NUNCA se cae al foco por defecto (que sube a VPN).
-            if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
-                if (in(gridView, f)) {
-                    Integer col = gridColumn(f);
-                    if (col == null || col == 0) { focus(groupsView); return true; }
-                } else if (in(groupsView, f)) {
-                    return true;   // tope izquierdo
-                }
-            } else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (in(groupsView, f)) {
+            // 3) Carpetas (columna izquierda). Gestiona TODAS las flechas; nunca escapa.
+            if (in(groupsView, f)) {
+                int count = groupsView.getAdapter() == null ? 0 : groupsView.getAdapter().getItemCount();
+                int pos = adapterPos(groupsView, f);
+                if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     if (gridHasItems()) focus(gridView);
-                    else gridView.post(() -> { if (gridHasItems()) focus(gridView); });   // si acaba de cargar
-                    return true;   // consume siempre: no escapa a VPN
-                } else if (in(gridView, f) && gridView.getAdapter() != null) {
-                    int pos = adapterPos(gridView, f), count = gridView.getAdapter().getItemCount();
-                    if (pos != RecyclerView.NO_POSITION && (pos + 1 >= count || (pos + 1) % 4 == 0)) return true;
+                    else gridView.post(() -> { if (gridHasItems()) focus(gridView); });
+                } else if (k == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (pos <= 0) { View hb = headerTop(); if (hb != null) hb.requestFocus(); else focus(sectionsView); }
+                    else moveFocus(groupsView, pos - 1);
+                } else if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (pos != RecyclerView.NO_POSITION && pos + 1 < count) moveFocus(groupsView, pos + 1);
                 }
-            } else if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
-                RecyclerView pane = in(gridView, f) ? gridView : in(groupsView, f) ? groupsView : null;
-                if (pane != null) {
-                    if (pane.getAdapter() == null || pane.getAdapter().getItemCount() == 0) return true;
-                    int span = pane == gridView ? 4 : 1;
-                    int count = pane.getAdapter().getItemCount();
-                    int pos = adapterPos(pane, f);
-                    if (pos == RecyclerView.NO_POSITION) { focus(pane); return true; }
-                    if (k == KeyEvent.KEYCODE_DPAD_UP) {
-                        int t = pos - span;
-                        if (t < 0) {
-                            View hb = pane == groupsView ? headerTop() : null;
-                            if (hb != null) hb.requestFocus(); else focus(sectionsView);
-                        } else moveFocus(pane, t);
-                    } else {
-                        int t = pos + span;
-                        if (t < count) moveFocus(pane, t);
-                    }
-                    return true;
-                }
+                // IZQUIERDA: tope, no hace nada.
+                return true;
             }
+            // 4) Rejilla (derecha). Movimiento explícito en las 4 columnas; nunca escapa.
+            if (in(gridView, f)) {
+                int count = gridView.getAdapter() == null ? 0 : gridView.getAdapter().getItemCount();
+                int pos = adapterPos(gridView, f);
+                int col = pos == RecyclerView.NO_POSITION ? 0 : pos % 4;
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (col == 0 || pos == RecyclerView.NO_POSITION) focus(groupsView);
+                    else moveFocus(gridView, pos - 1);
+                } else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    if (pos != RecyclerView.NO_POSITION && col < 3 && pos + 1 < count) moveFocus(gridView, pos + 1);
+                } else if (k == KeyEvent.KEYCODE_DPAD_UP) {
+                    int t = pos - 4;
+                    if (t < 0) { View hb = headerTop(); if (hb != null) hb.requestFocus(); else focus(sectionsView); }
+                    else moveFocus(gridView, t);
+                } else if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    int t = pos + 4;
+                    if (pos != RecyclerView.NO_POSITION && t < count) moveFocus(gridView, t);
+                }
+                return true;
+            }
+            // Foco en la barra superior (VPN/Ajustes/logo): foco por defecto.
         }
         } catch (Throwable t) { if (app != null) app.logError("nav", t); return true; }
         return super.dispatchKeyEvent(e);
@@ -172,12 +171,15 @@ public final class HomeActivity extends Activity {
         return btnGen;
     }
 
-    private void focus(RecyclerView rv) {
-        if (rv == null || rv.getAdapter() == null || rv.getAdapter().getItemCount() == 0) return;
+    private void focus(RecyclerView rv) { tryFocus(rv); }
+
+    /** Intenta enfocar la lista; devuelve true si lo consiguió. */
+    private boolean tryFocus(RecyclerView rv) {
+        if (rv == null || rv.getAdapter() == null || rv.getAdapter().getItemCount() == 0) return false;
         View child = rv.getFocusedChild();
-        if (child != null) { child.requestFocus(); return; }
-        if (rv.getChildCount() > 0) rv.getChildAt(0).requestFocus();
-        else rv.requestFocus();
+        if (child != null) { child.requestFocus(); return true; }
+        if (rv.getChildCount() > 0) { rv.getChildAt(0).requestFocus(); return true; }
+        return rv.requestFocus();
     }
 
     /** Mueve el foco a una posición, con scroll, aunque aún no esté dibujada (evita que se salga). */
@@ -512,6 +514,7 @@ public final class HomeActivity extends Activity {
     /** (Re)construye la columna de carpetas según el modo (Categorías/Géneros) y el filtro de año. */
     private void rebuildGroups(boolean jump, boolean keepSelection) {
         if (section == null) return;
+        final boolean hadGroupsFocus = groupsView != null && groupsView.hasFocus();
         Map<String, List<Item>> raw = app.repo.current().part(section);
         LinkedHashMap<String, List<Item>> groups = new LinkedHashMap<>();
         if (section == Catalog.Part.ADULT) {
@@ -569,6 +572,8 @@ public final class HomeActivity extends Activity {
             rail.setSelected(sel); showGroup(sel);
         } else gridView.setAdapter(null);
         if (jump && sectionsView.hasFocus()) focus(groupsView);
+        // Si el usuario estaba en las carpetas y se reconstruyó la lista, devuélvele el foco (no se pierde).
+        else if (hadGroupsFocus) groupsView.post(() -> focus(groupsView));
     }
 
     private void startEnrich(final List<Item> items) {
@@ -851,7 +856,10 @@ public final class HomeActivity extends Activity {
     private void refreshGridCards() {
         if (posterGrid) return;   // solo refresca la rejilla de canales
         RecyclerView.Adapter<?> a = gridView.getAdapter();
-        if (a != null) try { a.notifyDataSetChanged(); } catch (Throwable ignored) {}
+        if (a == null) return;
+        final int pos = gridView.hasFocus() ? adapterPos(gridView, getCurrentFocus()) : RecyclerView.NO_POSITION;
+        try { a.notifyDataSetChanged(); } catch (Throwable ignored) {}
+        if (pos != RecyclerView.NO_POSITION) gridView.post(() -> moveFocus(gridView, pos));   // conserva el foco
     }
 
     private void addToFavorites(Item it) {
