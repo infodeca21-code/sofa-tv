@@ -30,6 +30,7 @@ final class Labels {
         if (has(n, "infantil", "kids", "nino", "nina", "familia", "disney", "cartoon", "junior")) return "\uD83E\uDDF8"; // 🧸
         if (has(n, "animacion", "anime", "manga", "animation")) return "\uD83C\uDF38"; // 🌸
         if (has(n, "documental", "docu", "history", "natgeo", "discovery")) return "\uD83C\uDF93"; // 🎓
+        if (has(n, "canal", "canales", "channel")) return "\uD83D\uDCE1";                       // 📡 Canales
         if (has(n, "serie", "series", "tv show", "novela", "telenovela")) return "\uD83D\uDCFA"; // 📺
         if (has(n, "pelicula", "cine", "movie", "film", "4k", "top", "marvel", "netflix", "prime", "hbo", "disney")) return "\uD83C\uDFAC"; // 🎬
         if (has(n, "noticia", "news")) return "\uD83D\uDCF0";

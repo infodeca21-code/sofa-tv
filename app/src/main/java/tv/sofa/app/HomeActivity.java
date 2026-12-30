@@ -98,8 +98,8 @@ public final class HomeActivity extends Activity {
             if (in(sectionsView, f)) {
                 int count = sectionsView.getAdapter() == null ? 0 : sectionsView.getAdapter().getItemCount();
                 int pos = adapterPos(sectionsView, f);
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (pos > 0) moveFocus(sectionsView, pos - 1); return true; }
-                if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (pos != RecyclerView.NO_POSITION && pos + 1 < count) moveFocus(sectionsView, pos + 1); return true; }
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (pos > 0) selectSection(pos - 1); return true; }
+                if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (pos != RecyclerView.NO_POSITION && pos + 1 < count) selectSection(pos + 1); return true; }
                 if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (pos != RecyclerView.NO_POSITION && pos < SECTION_LABELS.size()
                             && !SECTION_LABELS.get(pos).equals(getString(R.string.search))) {
@@ -113,7 +113,7 @@ public final class HomeActivity extends Activity {
                 if (k == KeyEvent.KEYCODE_DPAD_UP) { if (vpnBtn != null) vpnBtn.requestFocus(); return true; }
                 return true;
             }
-            // 3) Carpetas (izquierda) y rejilla (derecha).
+            // 3) Carpetas (izquierda) y rejilla (derecha). NUNCA se cae al foco por defecto (que sube a VPN).
             if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
                 if (in(gridView, f)) {
                     Integer col = gridColumn(f);
@@ -122,8 +122,10 @@ public final class HomeActivity extends Activity {
                     return true;   // tope izquierdo
                 }
             } else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (in(groupsView, f) && gridHasItems()) {
-                    focus(gridView); return true;
+                if (in(groupsView, f)) {
+                    if (gridHasItems()) focus(gridView);
+                    else gridView.post(() -> { if (gridHasItems()) focus(gridView); });   // si acaba de cargar
+                    return true;   // consume siempre: no escapa a VPN
                 } else if (in(gridView, f) && gridView.getAdapter() != null) {
                     int pos = adapterPos(gridView, f), count = gridView.getAdapter().getItemCount();
                     if (pos != RecyclerView.NO_POSITION && (pos + 1 >= count || (pos + 1) % 4 == 0)) return true;
@@ -471,6 +473,18 @@ public final class HomeActivity extends Activity {
         if (!c.part(part).isEmpty()) { SECTIONS.add(part); SECTION_LABELS.add(label); }
     }
 
+    /** Al moverse por la barra superior: enfoca y CARGA la sección (sin OK), salvo Buscar y +18. */
+    private void selectSection(int pos) {
+        moveFocus(sectionsView, pos);
+        if (sectionsRail != null) sectionsRail.setSelected(pos);
+        if (pos < 0 || pos >= SECTION_LABELS.size()) return;
+        String label = SECTION_LABELS.get(pos);
+        if (label.equals(getString(R.string.search))) return;                 // Buscar: solo con OK
+        Catalog.Part part = SECTIONS.get(pos);
+        if (part == Catalog.Part.ADULT && !adultUnlocked) return;             // +18: solo con OK (PIN)
+        onSection(pos);
+    }
+
     private void onSection(int index) {
         String label = SECTION_LABELS.get(index);
         if (label.equals(getString(R.string.search))) { startActivity(new Intent(this, SearchActivity.class)); return; }
@@ -500,8 +514,26 @@ public final class HomeActivity extends Activity {
         if (section == null) return;
         Map<String, List<Item>> raw = app.repo.current().part(section);
         LinkedHashMap<String, List<Item>> groups = new LinkedHashMap<>();
-        if (!posterGrid) {
+        if (section == Catalog.Part.ADULT) {
+            // +18: separar por tipo (Películas / Canales / Series) y dejar también las categorías.
+            List<Item> movies = new ArrayList<>(), channels = new ArrayList<>(), series = new ArrayList<>();
+            java.util.Set<String> sm = new java.util.HashSet<>(), sc = new java.util.HashSet<>(), ss = new java.util.HashSet<>();
+            for (List<Item> l : raw.values()) for (Item it : l) {
+                if (it.url == null) continue;
+                if (it.kind == Item.Kind.MOVIE) { if (sm.add(it.url)) movies.add(it); }
+                else if (it.kind == Item.Kind.SERIES) { if (ss.add(it.url)) series.add(it); }
+                else { if (sc.add(it.url)) channels.add(it); }
+            }
+            if (!movies.isEmpty()) groups.put("Películas", movies);
+            if (!series.isEmpty()) groups.put("Series", series);
+            if (!channels.isEmpty()) groups.put("Canales", channels);
             groups.putAll(raw);
+        } else if (!posterGrid) {
+            // Directo/Deportes: «Todas» + categorías del proveedor.
+            List<Item> all = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (List<Item> l : raw.values()) for (Item it : l) if (it.url != null && seen.add(it.url)) all.add(it);
+            groups.put("Todas", all); groups.putAll(raw);
         } else if (genreMode) {
             updateModeButtons();
             Map<String, List<Item>> byG = Genres.byGenre(raw, genreBank::genreOf);
@@ -679,18 +711,26 @@ public final class HomeActivity extends Activity {
         try {
             selectedGroupIndex = index;
             final List<Item> items = currentGroups == null ? null : currentGroups.get(groupNames.get(index));
-            final boolean poster = posterGrid;
-            final boolean live = section == Catalog.Part.LIVE;
-            if (!live) hideEpg();
+            // Póster si la sección lo es, o si el grupo (p.ej. +18 «Películas») es mayoritariamente VOD.
+            final boolean poster = posterGrid || vodMajority(items);
+            final boolean live = (section == Catalog.Part.LIVE) || (!poster && section == Catalog.Part.ADULT);
+            if (section != Catalog.Part.LIVE) hideEpg();
             gridView.post(() -> {
                 try {
                     if (items == null) { gridView.setAdapter(null); return; }
                     Cards cards = new Cards(items, this::play, poster).onLong(this::addToFavorites);
-                    if (live) cards.onFocus(this::onLiveFocus);
-                    if (poster) cards.rating(it -> fmtRating(genreBank.ratingOf(it)));
+                    if (section == Catalog.Part.LIVE) cards.onFocus(this::onLiveFocus);
+                    if (poster) {
+                        cards.rating(it -> fmtRating(genreBank.ratingOf(it)))
+                                .quality(it -> tv.sofa.app.core.Quality.of(it.name, it.group))
+                                .meta(it -> genreBank.metaOf(it));
+                    } else {
+                        cards.meta(it -> liveNowText(it));   // programa actual (EPG) en cada canal
+                    }
                     gridView.setAdapter(cards);
                     // Pide en 2º plano el género+rating de lo que se ve (si el conjunto no es enorme).
                     if (poster && items.size() <= 1500) startEnrich(items);
+                    else if (!poster) startEpgFill(items);
                 } catch (Throwable t) { app.logError("showGroup", t); }
             });
         } catch (Throwable t) { app.logError("showGroup", t); }
@@ -756,6 +796,64 @@ public final class HomeActivity extends Activity {
 
     private void hideEpg() { epgFocused = null; epgHandler.removeCallbacksAndMessages(null); if (epgPanel != null) epgPanel.setVisibility(View.GONE); }
 
+    /** Programa que se emite AHORA en un canal, si ya está en caché; null si aún no se ha pedido. */
+    private String liveNowText(Item ch) {
+        if (ch == null || ch.url == null) return null;
+        String id = tv.sofa.app.core.XtreamApi.streamId(ch.url);
+        if (id.isEmpty()) return null;
+        java.util.List<tv.sofa.app.core.Epg.Prog> list = epgCache.get(id);
+        if (list == null) return null;
+        tv.sofa.app.core.Epg.Prog cur = tv.sofa.app.core.Epg.nowAt(list, System.currentTimeMillis() / 1000);
+        return cur != null ? cur.title : null;
+    }
+
+    private volatile boolean epgFilling;
+    private final java.util.Set<String> epgTried = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
+    /** Rellena en 2º plano la guía «ahora» de los canales visibles (directo/deportes), suave con el servidor. */
+    private void startEpgFill(final List<Item> items) {
+        if (epgFilling || items == null || items.size() > 400) return;   // «Todas» (enorme) se omite: elige una categoría
+        final Slot slot = app.repo.currentSlot();
+        final String listUrl = app.store.listUrl(slot == null ? Slot.NORMAL : slot);
+        if (!tv.sofa.app.core.XtreamApi.looksXtream(listUrl)) return;
+        final List<Item> todo = new ArrayList<>();
+        for (Item it : items) {
+            if (it.kind != Item.Kind.LIVE || it.url == null) continue;
+            String id = tv.sofa.app.core.XtreamApi.streamId(it.url);
+            if (id.isEmpty()) continue;
+            Long when = epgWhen.get(id);
+            boolean fresh = when != null && System.currentTimeMillis() - when < 600000;
+            if (!fresh && epgTried.add(id)) todo.add(it);
+        }
+        if (todo.isEmpty()) return;
+        epgFilling = true;
+        final String base = tv.sofa.app.core.XtreamApi.base(listUrl), u = app.store.user(), p = app.store.pass();
+        new Thread(() -> {
+            try {
+                int n = 0;
+                for (Item it : todo) {
+                    String id = tv.sofa.app.core.XtreamApi.streamId(it.url);
+                    try {
+                        String json = Http.get(tv.sofa.app.core.XtreamApi.shortEpgUrl(base, u, p, id, 4));
+                        epgCache.put(id, tv.sofa.app.core.Epg.parseShort(json));
+                        epgWhen.put(id, System.currentTimeMillis());
+                    } catch (Exception ignored) {}
+                    if (++n % 8 == 0) runOnUiThread(this::refreshGridCards);
+                    try { Thread.sleep(60); } catch (InterruptedException e) { break; }
+                }
+            } finally {
+                epgFilling = false;
+                runOnUiThread(this::refreshGridCards);
+            }
+        }).start();
+    }
+
+    private void refreshGridCards() {
+        if (posterGrid) return;   // solo refresca la rejilla de canales
+        RecyclerView.Adapter<?> a = gridView.getAdapter();
+        if (a != null) try { a.notifyDataSetChanged(); } catch (Throwable ignored) {}
+    }
+
     private void addToFavorites(Item it) {
         if (it.url.isEmpty() && it.episodes == null) return;
         final tv.sofa.app.core.Favorites favs = app.store.favorites();
@@ -804,8 +902,31 @@ public final class HomeActivity extends Activity {
         gridView.setAdapter(new Cards(items, this::playRecent, true)
                 .progress(it -> app.store.getPercent(it.url))
                 .rating(it -> fmtRating(genreBank.ratingOf(it)))
-                .onLong(this::addToFavorites));
+                .meta(it -> genreBank.metaOf(it))
+                .onLong(this::removeRecentPrompt));
         if (items.size() <= 1500) startEnrich(items);
+    }
+
+    /** Mantener OK en «Continuar viendo»: ofrece quitar ese título de la lista. */
+    private void removeRecentPrompt(Item it) {
+        new android.app.AlertDialog.Builder(this, R.style.SofaDialog)
+                .setTitle(it.name)
+                .setItems(new String[]{"Quitar de Continuar viendo", "Añadir a Favoritos", "Cancelar"}, (d, w) -> {
+                    if (w == 0) { app.store.removeRecent(it.url); showRecents(); }
+                    else if (w == 1) addToFavorites(it);
+                })
+                .show();
+    }
+
+    /** true si la mayoría de los items son VOD (película/serie) → conviene tarjeta póster. */
+    private boolean vodMajority(List<Item> items) {
+        if (items == null || items.isEmpty()) return false;
+        int vod = 0, n = Math.min(items.size(), 40);
+        for (int i = 0; i < n; i++) {
+            Item.Kind k = items.get(i).kind;
+            if (k == Item.Kind.MOVIE || k == Item.Kind.SERIES) vod++;
+        }
+        return vod * 2 >= n;
     }
 
     /** En «Continuar viendo»: las pelis se retoman directo; las series abren su ficha para elegir capítulo. */

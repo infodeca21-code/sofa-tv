@@ -141,6 +141,20 @@ public final class Store {
         } catch (Exception ignored) {}
     }
 
+    /** Quita un título de «Continuar viendo» (por url) y olvida su posición. */
+    public void removeRecent(String url) {
+        if (url == null || url.isEmpty()) return;
+        try {
+            org.json.JSONArray old = new org.json.JSONArray(p.getString("recents", "[]"));
+            org.json.JSONArray out = new org.json.JSONArray();
+            for (int i = 0; i < old.length(); i++) {
+                if (!old.getJSONObject(i).optString("u").equals(url)) out.put(old.getJSONObject(i));
+            }
+            p.edit().putString("recents", out.toString()).apply();
+        } catch (Exception ignored) {}
+        clearPosition(url);
+    }
+
     // --- Posiciones de reproducción (continuar viendo) ---
     /** Posición guardada (ms) de una peli/episodio, o 0 si no hay. */
     public long getPosition(String url) {

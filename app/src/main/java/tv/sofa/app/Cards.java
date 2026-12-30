@@ -26,6 +26,8 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     interface OnFocus { void onFocus(Item item); }
     interface Progress { int percentOf(Item item); }   // 0 = sin barra
     interface Rating { String ratingOf(Item item); }   // null = sin rating
+    interface Quality { String qualityOf(Item item); } // null = sin etiqueta
+    interface Meta { String metaOf(Item item); }       // duración / nº temporadas; null = nada
 
     private final List<Item> items;
     private final OnPick onPick;
@@ -34,6 +36,8 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     private OnFocus onFocus;
     private Progress progress;
     private Rating rating;
+    private Quality quality;
+    private Meta meta;
 
     Cards(List<Item> items, OnPick onPick) { this(items, onPick, false); }
 
@@ -45,6 +49,8 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     Cards onFocus(OnFocus f) { this.onFocus = f; return this; }
     Cards progress(Progress p) { this.progress = p; return this; }
     Cards rating(Rating r) { this.rating = r; return this; }
+    Cards quality(Quality q) { this.quality = q; return this; }
+    Cards meta(Meta m) { this.meta = m; return this; }
 
     @Override public int getItemCount() { return items.size(); }
 
@@ -67,11 +73,21 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, imgH);
         card.addView(logo, lp);
 
+        android.widget.LinearLayout bottom = new android.widget.LinearLayout(c);
+        bottom.setOrientation(android.widget.LinearLayout.VERTICAL);
+        FrameLayout.LayoutParams botLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        botLp.gravity = Gravity.BOTTOM; card.addView(bottom, botLp);
         TextView name = new TextView(c);
         name.setTextColor(0xFFEEF1F6); name.setTextSize(14);
         name.setMaxLines(2); name.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams np = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        np.gravity = Gravity.BOTTOM; card.addView(name, np);
+        bottom.addView(name);
+        // Subtítulo: programa actual (EPG «ahora») en TV en directo.
+        TextView sub = new TextView(c);
+        sub.setTextColor(0xFFBFD4F5); sub.setTextSize(12);
+        sub.setMaxLines(1); sub.setGravity(Gravity.CENTER);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        sub.setVisibility(View.GONE);
+        bottom.addView(sub);
 
         // Barra de progreso de «Continuar viendo», pegada al borde inferior de la carátula.
         ProgressBar bar = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
@@ -95,7 +111,30 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
         rp.gravity = Gravity.TOP | Gravity.END; rp.topMargin = pad + (int) (2 * d); rp.rightMargin = pad + (int) (2 * d);
         card.addView(rate, rp);
 
-        return new VH(card, logo, name, bar, rate);
+        // Badge de calidad, esquina superior izquierda.
+        TextView qual = new TextView(c);
+        qual.setTextColor(0xFF08121E); qual.setTextSize(11);
+        qual.setTypeface(null, Typeface.BOLD);
+        qual.setPadding((int) (6 * d), (int) (2 * d), (int) (6 * d), (int) (2 * d));
+        qual.setBackground(bg(0xF0FFB545));
+        qual.setVisibility(View.GONE);
+        FrameLayout.LayoutParams qp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qp.gravity = Gravity.TOP | Gravity.START; qp.topMargin = pad + (int) (2 * d); qp.leftMargin = pad + (int) (2 * d);
+        card.addView(qual, qp);
+
+        // Badge de meta (duración / temporadas), abajo-izquierda sobre la carátula.
+        TextView metaV = new TextView(c);
+        metaV.setTextColor(0xFFFFFFFF); metaV.setTextSize(11);
+        metaV.setTypeface(null, Typeface.BOLD);
+        metaV.setPadding((int) (6 * d), (int) (2 * d), (int) (6 * d), (int) (2 * d));
+        metaV.setBackground(bg(0xCC101722));
+        metaV.setVisibility(View.GONE);
+        FrameLayout.LayoutParams mp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mp.gravity = Gravity.TOP | Gravity.START;
+        mp.topMargin = Math.max(0, imgH - (int) (30 * d)); mp.leftMargin = pad + (int) (2 * d);
+        card.addView(metaV, mp);
+
+        return new VH(card, logo, name, bar, rate, qual, metaV, sub);
     }
 
     @Override public void onBindViewHolder(@NonNull VH h, int pos) {
@@ -107,6 +146,19 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
         String r = rating == null ? null : rating.ratingOf(it);
         if (r != null && !r.isEmpty()) { h.rate.setText(r); h.rate.setVisibility(View.VISIBLE); }
         else h.rate.setVisibility(View.GONE);
+        String q = quality == null ? null : quality.qualityOf(it);
+        if (q != null && !q.isEmpty()) { h.qual.setText(q); h.qual.setVisibility(View.VISIBLE); }
+        else h.qual.setVisibility(View.GONE);
+        String m = meta == null ? null : meta.metaOf(it);
+        if (poster) {
+            h.sub.setVisibility(View.GONE);
+            if (m != null && !m.isEmpty()) { h.meta.setText(m); h.meta.setVisibility(View.VISIBLE); }
+            else h.meta.setVisibility(View.GONE);
+        } else {
+            h.meta.setVisibility(View.GONE);
+            if (m != null && !m.isEmpty()) { h.sub.setText(m); h.sub.setVisibility(View.VISIBLE); }
+            else h.sub.setVisibility(View.GONE);
+        }
         if (it.logo == null || it.logo.isEmpty()) {
             h.logo.setImageDrawable(null);
             h.logo.setBackgroundColor(0xFF232C3E);   // marcador cuando no hay carátula
@@ -141,7 +193,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     }
 
     static final class VH extends RecyclerView.ViewHolder {
-        final ImageView logo; final TextView name; final ProgressBar bar; final TextView rate;
-        VH(View v, ImageView logo, TextView name, ProgressBar bar, TextView rate) { super(v); this.logo = logo; this.name = name; this.bar = bar; this.rate = rate; }
+        final ImageView logo; final TextView name; final ProgressBar bar; final TextView rate; final TextView qual; final TextView meta; final TextView sub;
+        VH(View v, ImageView logo, TextView name, ProgressBar bar, TextView rate, TextView qual, TextView meta, TextView sub) { super(v); this.logo = logo; this.name = name; this.bar = bar; this.rate = rate; this.qual = qual; this.meta = meta; this.sub = sub; }
     }
 }

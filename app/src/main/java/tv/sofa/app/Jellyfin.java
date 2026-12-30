@@ -70,7 +70,7 @@ final class Jellyfin {
     private static void add(List<Item> out, String host, String token, String userId,
                             String type, Item.Kind kind, String prefix) throws Exception {
         String u = host + "/Users/" + userId + "/Items?IncludeItemTypes=" + type
-                + "&Recursive=true&Fields=ProductionYear,CommunityRating&SortBy=SortName&Limit=5000&api_key=" + token;
+                + "&Recursive=true&Fields=ProductionYear,CommunityRating,RunTimeTicks,ChildCount&SortBy=SortName&Limit=5000&api_key=" + token;
         JSONArray a = new JSONObject(get(u, token)).optJSONArray("Items");
         if (a == null) return;
         for (int i = 0; i < a.length(); i++) {
@@ -81,12 +81,22 @@ final class Jellyfin {
             String logo = host + "/Items/" + id + "/Images/Primary?maxHeight=480&api_key=" + token;
             double rating = it.optDouble("CommunityRating", 0);
             if (rating > 0) RATINGS.put(prefix + id, String.valueOf(rating));
+            if (kind == Item.Kind.SERIES) {
+                int seasons = it.optInt("ChildCount", 0);
+                if (seasons > 0) METAS.put(prefix + id, seasons + " temp.");
+            } else {
+                long ticks = it.optLong("RunTimeTicks", 0);
+                int mins = (int) (ticks / 600000000L);   // 1 min = 600.000.000 ticks (100 ns)
+                if (mins > 0) METAS.put(prefix + id, mins >= 60 ? (mins / 60) + "h " + (mins % 60) + "m" : mins + "m");
+            }
             out.add(new Item(name, logo, GROUP, prefix + id, "", kind));
         }
     }
 
     /** Valoración (texto, /10) por url de item Jellyfin, poblada al cargar el catálogo. */
     static final java.util.Map<String, String> RATINGS = new java.util.concurrent.ConcurrentHashMap<>();
+    /** Meta (duración / nº temporadas) por url de item Jellyfin. */
+    static final java.util.Map<String, String> METAS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Episodios de una serie, agrupados por temporada; url = jf:play:&lt;id&gt;. */
     static List<Item> episodes(String host, String token, String userId, String seriesId) throws Exception {

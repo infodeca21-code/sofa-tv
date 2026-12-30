@@ -13,7 +13,8 @@ import java.util.List;
 /** Ficha de películas y series mediante la API de Xtream Codes (player_api.php). */
 public final class Xtream {
     public static final class Info {
-        public String plot = "", cast = "", genre = "", rating = "", releaseDate = "", director = "", poster = "";
+        public String plot = "", cast = "", genre = "", rating = "", releaseDate = "", director = "", poster = "", duration = "";
+        public int seasons = 0;
     }
 
     public static final class Episode {
@@ -66,8 +67,20 @@ public final class Xtream {
             info.releaseDate = first(o, "releasedate", "release_date", "releaseDate");
             info.director = o.optString("director", "");
             info.poster = first(o, "movie_image", "cover_big", "poster_path");
+            info.duration = o.optString("duration", "");                 // «01:47:00»
+            if (info.duration.isEmpty()) {
+                int secs = o.optInt("duration_secs", 0);
+                int ert = o.optInt("episode_run_time", 0);               // minutos
+                if (secs > 0) info.duration = hms(secs);
+                else if (ert > 0) info.duration = hms(ert * 60);
+            }
         } catch (JSONException ignored) {}
         return info;
+    }
+
+    private static String hms(int totalSecs) {
+        int h = totalSecs / 3600, m = (totalSecs % 3600) / 60;
+        return String.format(java.util.Locale.US, "%02d:%02d:00", h, m);
     }
 
     /** Devuelve ficha + episodios de una serie (get_series_info). */
@@ -86,6 +99,11 @@ public final class Xtream {
                 info.poster = first(o, "cover", "cover_big");
             }
             JSONObject eps = root.optJSONObject("episodes");
+            if (eps != null) {
+                int s = 0;
+                for (java.util.Iterator<String> it = eps.keys(); it.hasNext(); ) { String k = it.next(); if (!k.equals("0")) s++; }
+                info.seasons = s;
+            }
             if (eps != null && episodesOut != null) {
                 for (java.util.Iterator<String> it = eps.keys(); it.hasNext(); ) {
                     String season = it.next();
