@@ -178,13 +178,21 @@ public class CoreTest {
         java.util.LinkedHashMap<String, java.util.List<Item>> cat = new java.util.LinkedHashMap<>();
         cat.put("ES - PELÍCULAS TERROR", java.util.Arrays.asList(movieY("a", 2020), movieY("b", 2026)));
         cat.put("ES - COMEDIA ESPAÑOLA", java.util.Arrays.asList(movieY("c", 2026)));
-        java.util.Map<String, java.util.List<Item>> g = Genres.group(cat);
-        // Españolas antes que géneros; luego años desc (del título)
-        assertEquals("[Españolas, Terror, Comedia, Año 2026, Año 2020]", g.keySet().toString());
+        java.util.Map<String, java.util.List<Item>> g = Genres.byGenre(cat);
+        // Españolas antes que géneros; SIN carpetas de año
+        assertEquals("[Españolas, Terror, Comedia]", g.keySet().toString());
         assertEquals(1, g.get("Españolas").size());   // la comedia española
         assertEquals(2, g.get("Terror").size());
-        assertEquals(2, g.get("Año 2026").size());     // b (terror) y c (comedia esp)
-        assertEquals(1, g.get("Año 2020").size());
+
+        // Filtro por año (del título)
+        assertEquals(1, Genres.inYears(g.get("Terror"), 2026, 2026).size());  // solo b
+        assertEquals(2, Genres.inYears(g.get("Terror"), 2000, 2030).size());  // a y b
+        assertEquals(2, Genres.inYears(g.get("Terror"), 0, 0).size());        // sin filtro
+        assertEquals("[2026, 2020]", Genres.yearsOf(g.values()).toString()); // años presentes, desc
+
+        // El género puede venir ya dado (p.ej. de get_vod_info)
+        assertEquals("Documental", Genres.bucketOf("Documental"));
+        assertEquals("Ciencia ficción", Genres.bucketOf("Sci-Fi"));
     }
 
     @Test public void epg() {

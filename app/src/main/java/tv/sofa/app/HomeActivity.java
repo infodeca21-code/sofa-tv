@@ -20,6 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -31,9 +32,18 @@ import tv.sofa.app.core.Slot;
 /** Pantalla principal: VPN arriba, secciones a la izquierda, categorías y contenido. */
 public final class HomeActivity extends Activity {
     private App app;
+    private GenreBank genreBank;
     private TextView vpnBtn, listTag, status, epgPanel;
     private Button settingsBtn;
     private RecyclerView sectionsView, groupsView, gridView;
+    // Cabecera de la columna de carpetas: toggle Categorías/Géneros + filtro de año (solo pelis/series)
+    private LinearLayout groupsHeader;
+    private Button btnCat, btnGen, btnYear;
+    private boolean genreMode = true;        // por defecto, clasificar por GÉNERO
+    private int yearFrom, yearTo;            // filtro de año (0,0 = todos); solo aplica en modo Géneros
+    private int selectedGroupIndex;          // carpeta seleccionada (para conservarla al refrescar)
+    // Continuar viendo en dos bloques
+    private List<List<Item>> recBlocks;
     static boolean needsRebuild = false;   // lo pone Ajustes al conectar/quitar Jellyfin
     private final List<Catalog.Part> SECTIONS = new ArrayList<>();
     private final List<String> SECTION_LABELS = new ArrayList<>();
@@ -47,6 +57,8 @@ public final class HomeActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         app = App.get(this);
+        genreBank = new GenreBank(this);
+        initYearFilter();
         buildUi();
         app.vpn.setListener((active, connecting) -> {
             refreshVpnButton(active, connecting);
@@ -241,7 +253,30 @@ public final class HomeActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
         sectionsView = column(body, 270, 0xFF080B12);
-        groupsView = column(body, 380, 0xFF13203A);
+        // Columna central: cabecera (toggle Categorías/Géneros + año) sobre la lista de carpetas.
+        LinearLayout mid = new LinearLayout(this);
+        mid.setOrientation(LinearLayout.VERTICAL);
+        mid.setLayoutParams(new LinearLayout.LayoutParams(420, -1));
+        mid.setBackgroundColor(0xFF13203A);
+        groupsHeader = new LinearLayout(this);
+        groupsHeader.setOrientation(LinearLayout.VERTICAL);
+        groupsHeader.setPadding(12, 12, 12, 6);
+        LinearLayout toggle = new LinearLayout(this);
+        toggle.setOrientation(LinearLayout.HORIZONTAL);
+        btnCat = modeButton("Categorías"); btnGen = modeButton("Géneros");
+        btnCat.setOnClickListener(v -> setGenreMode(false));
+        btnGen.setOnClickListener(v -> setGenreMode(true));
+        toggle.addView(btnCat); toggle.addView(btnGen);
+        groupsHeader.addView(toggle);
+        btnYear = new Button(this); btnYear.setAllCaps(false); btnYear.setTextSize(14);
+        btnYear.setOnClickListener(v -> openYearFilter());
+        LinearLayout.LayoutParams yp = new LinearLayout.LayoutParams(-1, -2); yp.topMargin = 8;
+        groupsHeader.addView(btnYear, yp);
+        mid.addView(groupsHeader);
+        groupsView = new RecyclerView(this);
+        groupsView.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
+        mid.addView(groupsView);
+        body.addView(mid);
         gridView = new RecyclerView(this);
         gridView.setLayoutManager(new GridLayoutManager(this, 4));
         gridView.setPadding(20, 20, 20, 20);
@@ -389,20 +424,164 @@ public final class HomeActivity extends Activity {
     private void openPart(Catalog.Part part) {
         section = part;
         posterGrid = part == Catalog.Part.MOVIES || part == Catalog.Part.SERIES;
-        Map<String, List<Item>> raw = app.repo.current().part(part);
-        currentGroups = posterGrid ? Genres.group(raw) : raw;
-        groupNames = new ArrayList<>(currentGroups.keySet());
+        if (groupsHeader != null) groupsHeader.setVisibility(posterGrid ? View.VISIBLE : View.GONE);
+        rebuildGroups(true);
+    }
+
+    private void rebuildGroups(boolean jump) { rebuildGroups(jump, false); }
+
+    /** (Re)construye la columna de carpetas según el modo (Categorías/Géneros) y el filtro de año. */
+    private void rebuildGroups(boolean jump, boolean keepSelection) {
+        if (section == null) return;
+        Map<String, List<Item>> raw = app.repo.current().part(section);
+        LinkedHashMap<String, List<Item>> groups = new LinkedHashMap<>();
+        if (!posterGrid) {
+            groups.putAll(raw);
+        } else if (genreMode) {
+            updateModeButtons();
+            Map<String, List<Item>> byG = Genres.byGenre(raw, genreBank::genreOf);
+            List<Item> all = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (Map.Entry<String, List<Item>> e : byG.entrySet()) {
+                List<Item> yl = Genres.inYears(e.getValue(), yearFrom, yearTo);
+                if (!yl.isEmpty()) groups.put(e.getKey(), yl);
+            }
+            // «Todas» = unión (sin duplicados) de lo filtrado por año
+            LinkedHashMap<String, List<Item>> withAll = new LinkedHashMap<>();
+            for (List<Item> l : groups.values()) for (Item it : l) if (it.url != null && seen.add(it.url)) all.add(it);
+            withAll.put("Todas", all); withAll.putAll(groups); groups = withAll;
+        } else {
+            updateModeButtons();
+            List<Item> all = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (List<Item> l : raw.values()) for (Item it : l) if (it.url != null && seen.add(it.url)) all.add(it);
+            groups.put("Todas", all); groups.putAll(raw);
+        }
+        currentGroups = groups;
+        groupNames = new ArrayList<>(groups.keySet());
         List<String> display = new ArrayList<>();
-        for (String g : groupNames) display.add(Labels.groupIcon(g) + "  " + g);
+        for (String g : groupNames) {
+            int n = groups.get(g) == null ? 0 : groups.get(g).size();
+            String icon = g.equals("Todas") ? "🎞️  " : Labels.groupIcon(g) + "  ";
+            display.add(icon + g + "  ·  " + n);
+        }
         Rail rail = new Rail(display, true, this::showGroup);
         groupsView.setAdapter(rail);
-        if (!groupNames.isEmpty()) { rail.setSelected(0); showGroup(0); }
-        else gridView.setAdapter(null);
-        if (sectionsView.hasFocus()) focus(groupsView);   // al elegir sección, salta a las categorías
+        if (!groupNames.isEmpty()) {
+            int sel = keepSelection ? Math.min(Math.max(selectedGroupIndex, 0), groupNames.size() - 1) : 0;
+            rail.setSelected(sel); showGroup(sel);
+        } else gridView.setAdapter(null);
+        if (jump && sectionsView.hasFocus()) focus(groupsView);
+    }
+
+    private void startEnrich(final List<Item> items) {
+        final Slot slot = app.repo.currentSlot();
+        final String listUrl = app.store.listUrl(slot == null ? Slot.NORMAL : slot);
+        if (!tv.sofa.app.core.XtreamApi.looksXtream(listUrl)) return;
+        genreBank.enrich(listUrl, app.store.user(), app.store.pass(), items, () -> runOnUiThread(() -> {
+            // Refresca SOLO al terminar la clasificación, conservando la selección (no molesta al navegar).
+            if (!genreBank.running() && posterGrid && genreMode) rebuildGroups(false, true);
+        }));
+    }
+
+    // ---- Modo Categorías/Géneros y filtro de año ----
+    private Button modeButton(String text) {
+        Button b = new Button(this);
+        b.setText(text); b.setAllCaps(false); b.setTextSize(14);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f); lp.rightMargin = 6;
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private void updateModeButtons() {
+        if (btnCat == null) return;
+        btnCat.setBackgroundColor(genreMode ? 0xFF1B2838 : 0xFF2F6BFF);
+        btnGen.setBackgroundColor(genreMode ? 0xFF2F6BFF : 0xFF1B2838);
+        btnCat.setTextColor(0xFFFFFFFF); btnGen.setTextColor(0xFFFFFFFF);
+        btnYear.setVisibility(genreMode ? View.VISIBLE : View.GONE);
+        updateYearButton();
+    }
+
+    private void setGenreMode(boolean genres) {
+        if (genreMode == genres && currentGroups != null) return;
+        genreMode = genres;
+        selectedGroupIndex = 0;
+        rebuildGroups(false);
+    }
+
+    private void initYearFilter() {
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        int y = cal.get(java.util.Calendar.YEAR);
+        int month = cal.get(java.util.Calendar.MONTH) + 1;   // 1..12
+        yearTo = y;
+        yearFrom = month <= 5 ? y - 1 : y;                    // primeros 5 meses: también el año anterior
+    }
+
+    private String yearLabel() {
+        if (yearFrom <= 0) return "Año: Todos";
+        if (yearFrom == yearTo) return "Año: " + yearTo;
+        return "Año: " + yearFrom + "–" + yearTo;
+    }
+
+    private void updateYearButton() { if (btnYear != null) btnYear.setText("📅  " + yearLabel()); }
+
+    /** Formatea el rating (texto del proveedor, /10) como «★ 7.2», o null si no es válido. */
+    static String fmtRating(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        try {
+            double v = Double.parseDouble(raw.trim().replace(',', '.'));
+            if (v <= 0) return null;
+            return "★ " + String.format(java.util.Locale.US, "%.1f", v);
+        } catch (Exception e) { return null; }
+    }
+
+    private void openYearFilter() {
+        java.util.TreeSet<Integer> years = new java.util.TreeSet<>(java.util.Collections.reverseOrder());
+        if (section != null) years.addAll(Genres.yearsOf(app.repo.current().part(section).values()));
+        final List<String> opts = new ArrayList<>();
+        final List<int[]> ranges = new ArrayList<>();
+        opts.add("Todos los años"); ranges.add(new int[]{0, 0});
+        int cy = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR);
+        opts.add("Este año (" + cy + ")"); ranges.add(new int[]{cy, cy});
+        opts.add("Rango de años…"); ranges.add(null);
+        for (int y : years) { opts.add(String.valueOf(y)); ranges.add(new int[]{y, y}); }
+        new android.app.AlertDialog.Builder(this, R.style.SofaDialog)
+                .setTitle("Filtrar por año")
+                .setItems(opts.toArray(new String[0]), (d, w) -> {
+                    int[] r = ranges.get(w);
+                    if (r == null) { openRangeDialog(years); return; }
+                    yearFrom = r[0]; yearTo = r[1]; selectedGroupIndex = 0; rebuildGroups(false);
+                })
+                .show();
+    }
+
+    private void openRangeDialog(java.util.TreeSet<Integer> years) {
+        int max = years.isEmpty() ? java.util.Calendar.getInstance().get(java.util.Calendar.YEAR) : years.first();
+        int min = years.isEmpty() ? 1980 : years.last();
+        final android.widget.NumberPicker from = new android.widget.NumberPicker(this);
+        final android.widget.NumberPicker to = new android.widget.NumberPicker(this);
+        from.setMinValue(min); from.setMaxValue(max); from.setValue(yearFrom > 0 ? Math.max(min, Math.min(max, yearFrom)) : min);
+        to.setMinValue(min); to.setMaxValue(max); to.setValue(yearTo > 0 ? Math.max(min, Math.min(max, yearTo)) : max);
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL); row.setPadding(40, 20, 40, 20);
+        row.setGravity(Gravity.CENTER);
+        TextView dash = new TextView(this); dash.setText("  —  "); dash.setTextColor(0xFFEEF1F6); dash.setTextSize(20);
+        row.addView(from); row.addView(dash); row.addView(to);
+        new android.app.AlertDialog.Builder(this, R.style.SofaDialog)
+                .setTitle("Rango de años")
+                .setView(row)
+                .setPositiveButton("Aplicar", (d, w) -> {
+                    yearFrom = Math.min(from.getValue(), to.getValue());
+                    yearTo = Math.max(from.getValue(), to.getValue());
+                    selectedGroupIndex = 0; rebuildGroups(false);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
     }
 
     private void showGroup(int index) {
         try {
+            selectedGroupIndex = index;
             final List<Item> items = currentGroups == null ? null : currentGroups.get(groupNames.get(index));
             final boolean poster = posterGrid;
             final boolean live = section == Catalog.Part.LIVE;
@@ -412,7 +591,10 @@ public final class HomeActivity extends Activity {
                     if (items == null) { gridView.setAdapter(null); return; }
                     Cards cards = new Cards(items, this::play, poster).onLong(this::addToFavorites);
                     if (live) cards.onFocus(this::onLiveFocus);
+                    if (poster) cards.rating(it -> fmtRating(genreBank.ratingOf(it)));
                     gridView.setAdapter(cards);
+                    // Pide en 2º plano el género+rating de lo que se ve (si el conjunto no es enorme).
+                    if (poster && items.size() <= 1500) startEnrich(items);
                 } catch (Throwable t) { app.logError("showGroup", t); }
             });
         } catch (Throwable t) { app.logError("showGroup", t); }
@@ -505,18 +687,73 @@ public final class HomeActivity extends Activity {
     }
 
     private void showRecents() {
-        section = null; posterGrid = false; hideEpg();
-        groupsView.setAdapter(null);
+        section = null; posterGrid = true; hideEpg();
+        if (groupsHeader != null) groupsHeader.setVisibility(View.GONE);
         java.util.List<Item> rec = app.store.recents();
-        if (rec.isEmpty()) { showStatus("Aún no has visto nada."); return; }
+        if (rec.isEmpty()) { groupsView.setAdapter(null); showStatus("Aún no has visto nada."); return; }
         status.setVisibility(View.GONE);
-        gridView.setAdapter(new Cards(rec, this::play, true)
+        List<Item> movies = new ArrayList<>(), series = new ArrayList<>();
+        for (Item it : rec) { if (it.kind == Item.Kind.SERIES) series.add(it); else movies.add(it); }
+        List<String> tabs = new ArrayList<>(); recBlocks = new ArrayList<>();
+        if (!movies.isEmpty()) { tabs.add("🎬  Películas  ·  " + movies.size()); recBlocks.add(movies); }
+        if (!series.isEmpty()) { tabs.add("🎞️  Series  ·  " + series.size()); recBlocks.add(series); }
+        Rail rail = new Rail(tabs, true, this::showRecentBlock);
+        groupsView.setAdapter(rail);
+        rail.setSelected(0); showRecentBlock(0);
+    }
+
+    private void showRecentBlock(int i) {
+        if (recBlocks == null || i >= recBlocks.size()) return;
+        final List<Item> items = recBlocks.get(i);
+        gridView.setAdapter(new Cards(items, this::playRecent, true)
                 .progress(it -> app.store.getPercent(it.url))
+                .rating(it -> fmtRating(genreBank.ratingOf(it)))
                 .onLong(this::addToFavorites));
+        if (items.size() <= 1500) startEnrich(items);
+    }
+
+    /** En «Continuar viendo»: las pelis se retoman directo; las series abren su ficha para elegir capítulo. */
+    private void playRecent(Item it) {
+        if (it.kind == Item.Kind.SERIES) { openDetail(it); return; }
+        resumeMovie(it);
+    }
+
+    private void openDetail(Item it) {
+        app.store.addRecent(it);
+        startActivity(new Intent(this, DetailActivity.class)
+                .putExtra(DetailActivity.URL, it.url).putExtra(DetailActivity.TITLE, it.name)
+                .putExtra(DetailActivity.LOGO, it.logo).putExtra(DetailActivity.KIND, it.kind.name()));
+    }
+
+    private void resumeMovie(Item it) {
+        if (it.url == null || it.url.isEmpty()) { Toast.makeText(this, "Este contenido no está en la lista activa", Toast.LENGTH_SHORT).show(); return; }
+        app.store.addRecent(it);
+        if (it.url.startsWith("jf:movie:")) {
+            final String id = it.url.substring("jf:movie:".length());
+            Toast.makeText(this, "Abriendo…", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                try {
+                    final String u = Jellyfin.playbackUrl(app.store.jfHost(), app.store.jfToken(), app.store.jfUserId(), id);
+                    runOnUiThread(() -> startActivity(new Intent(this, PlayerActivity.class)
+                            .putExtra(PlayerActivity.URL, u).putExtra(PlayerActivity.TITLE, it.name)
+                            .putExtra(PlayerActivity.AUTH, Jellyfin.authHeader(app.store.jfToken()))
+                            .putExtra(PlayerActivity.POS_KEY, "jf:movie:" + id)
+                            .putExtra(PlayerActivity.RESUMABLE, true)));
+                } catch (Exception e) {
+                    runOnUiThread(() -> Toast.makeText(this, "No se pudo abrir la película.", Toast.LENGTH_LONG).show());
+                }
+            }).start();
+        } else {
+            startActivity(new Intent(this, PlayerActivity.class)
+                    .putExtra(PlayerActivity.URL, it.url).putExtra(PlayerActivity.TITLE, it.name)
+                    .putExtra(PlayerActivity.POS_KEY, it.url)
+                    .putExtra(PlayerActivity.RESUMABLE, true));
+        }
     }
 
     private void showFavorites() {
         section = null; hideEpg();
+        if (groupsHeader != null) groupsHeader.setVisibility(View.GONE);
         tv.sofa.app.core.Favorites favs = app.store.favorites();
         posterGrid = false;
         groupNames = new ArrayList<>();

@@ -52,6 +52,10 @@ public final class SettingsActivity extends Activity {
                 app.repo.load(app.repo.currentSlot() == null ? Slot.NORMAL : app.repo.currentSlot(), true, (c, e) ->
                         Toast.makeText(this, e == null ? "Lista actualizada" : e, Toast.LENGTH_LONG).show()));
 
+        header2("Aplicación");
+        item("Buscar actualización", "Versión actual: " + BuildConfig.VERSION_NAME + " · comprueba si hay una nueva en GitHub",
+                () -> Updater.checkNow(this));
+
         header2("Mi biblioteca (Jellyfin)");
         item(app.store.jfOn() ? "Jellyfin conectado" : "Conectar Jellyfin",
                 app.store.jfOn() ? ("Servidor: " + app.store.jfHost() + " · usuario: " + app.store.jfUser())

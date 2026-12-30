@@ -48,6 +48,23 @@ final class Updater {
         }).start();
     }
 
+    /** Comprobación MANUAL (botón de Ajustes): siempre informa del resultado. */
+    static void checkNow(Activity act) {
+        Toast.makeText(act, "Comprobando actualizaciones…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                String gradle = get(VERSION_URL);
+                Matcher m = VN.matcher(gradle);
+                if (!m.find()) { act.runOnUiThread(() -> Toast.makeText(act, "No se pudo comprobar.", Toast.LENGTH_LONG).show()); return; }
+                String remote = m.group(1);
+                if (isNewer(remote, BuildConfig.VERSION_NAME)) act.runOnUiThread(() -> prompt(act, remote));
+                else act.runOnUiThread(() -> Toast.makeText(act, "Ya tienes la última versión (" + BuildConfig.VERSION_NAME + ").", Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                act.runOnUiThread(() -> Toast.makeText(act, "No se pudo comprobar la actualización.", Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
     static boolean isNewer(String remote, String local) {
         String[] a = remote.split("\\."), b = local.split("\\.");
         for (int i = 0; i < Math.max(a.length, b.length); i++) {

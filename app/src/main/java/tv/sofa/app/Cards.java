@@ -25,6 +25,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     interface OnLong { void onLong(Item item); }
     interface OnFocus { void onFocus(Item item); }
     interface Progress { int percentOf(Item item); }   // 0 = sin barra
+    interface Rating { String ratingOf(Item item); }   // null = sin rating
 
     private final List<Item> items;
     private final OnPick onPick;
@@ -32,6 +33,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     private OnLong onLong;
     private OnFocus onFocus;
     private Progress progress;
+    private Rating rating;
 
     Cards(List<Item> items, OnPick onPick) { this(items, onPick, false); }
 
@@ -42,6 +44,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     Cards onLong(OnLong l) { this.onLong = l; return this; }
     Cards onFocus(OnFocus f) { this.onFocus = f; return this; }
     Cards progress(Progress p) { this.progress = p; return this; }
+    Cards rating(Rating r) { this.rating = r; return this; }
 
     @Override public int getItemCount() { return items.size(); }
 
@@ -81,7 +84,18 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
         bp.gravity = Gravity.TOP; bp.topMargin = Math.max(0, imgH - barH); bp.leftMargin = pad; bp.rightMargin = pad;
         card.addView(bar, bp);
 
-        return new VH(card, logo, name, bar);
+        // Badge de rating, esquina superior derecha de la carátula.
+        TextView rate = new TextView(c);
+        rate.setTextColor(0xFFFFE08A); rate.setTextSize(12);
+        rate.setTypeface(null, Typeface.BOLD);
+        rate.setPadding((int) (6 * d), (int) (2 * d), (int) (6 * d), (int) (2 * d));
+        rate.setBackground(bg(0xCC101722));
+        rate.setVisibility(View.GONE);
+        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rp.gravity = Gravity.TOP | Gravity.END; rp.topMargin = pad + (int) (2 * d); rp.rightMargin = pad + (int) (2 * d);
+        card.addView(rate, rp);
+
+        return new VH(card, logo, name, bar, rate);
     }
 
     @Override public void onBindViewHolder(@NonNull VH h, int pos) {
@@ -90,6 +104,9 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
         int p = progress == null ? 0 : progress.percentOf(it);
         if (p > 0) { h.bar.setVisibility(View.VISIBLE); h.bar.setProgress(p); }
         else h.bar.setVisibility(View.GONE);
+        String r = rating == null ? null : rating.ratingOf(it);
+        if (r != null && !r.isEmpty()) { h.rate.setText(r); h.rate.setVisibility(View.VISIBLE); }
+        else h.rate.setVisibility(View.GONE);
         if (it.logo == null || it.logo.isEmpty()) {
             h.logo.setImageDrawable(null);
             h.logo.setBackgroundColor(0xFF232C3E);   // marcador cuando no hay carátula
@@ -124,7 +141,7 @@ final class Cards extends RecyclerView.Adapter<Cards.VH> {
     }
 
     static final class VH extends RecyclerView.ViewHolder {
-        final ImageView logo; final TextView name; final ProgressBar bar;
-        VH(View v, ImageView logo, TextView name, ProgressBar bar) { super(v); this.logo = logo; this.name = name; this.bar = bar; }
+        final ImageView logo; final TextView name; final ProgressBar bar; final TextView rate;
+        VH(View v, ImageView logo, TextView name, ProgressBar bar, TextView rate) { super(v); this.logo = logo; this.name = name; this.bar = bar; this.rate = rate; }
     }
 }
