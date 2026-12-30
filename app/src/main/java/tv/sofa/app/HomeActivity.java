@@ -38,7 +38,7 @@ public final class HomeActivity extends Activity {
     private RecyclerView sectionsView, groupsView, gridView;
     // Cabecera de la columna de carpetas: toggle Categorías/Géneros + filtro de año (solo pelis/series)
     private LinearLayout groupsHeader;
-    private Button btnCat, btnGen, btnYear;
+    private TextView btnCat, btnGen, btnYear;
     private boolean genreMode = true;        // por defecto, clasificar por GÉNERO
     private int yearFrom, yearTo;            // filtro de año (0,0 = todos); solo aplica en modo Géneros
     private int selectedGroupIndex;          // carpeta seleccionada (para conservarla al refrescar)
@@ -293,18 +293,27 @@ public final class HomeActivity extends Activity {
         mid.setBackgroundColor(0xFF13203A);
         groupsHeader = new LinearLayout(this);
         groupsHeader.setOrientation(LinearLayout.VERTICAL);
-        groupsHeader.setPadding(12, 12, 12, 6);
+        groupsHeader.setPadding(18, 16, 18, 10);
         LinearLayout toggle = new LinearLayout(this);
         toggle.setOrientation(LinearLayout.HORIZONTAL);
-        btnCat = modeButton("Categorías"); btnGen = modeButton("Géneros");
+        btnCat = modeChip("Categorías"); btnGen = modeChip("Géneros");
         btnCat.setOnClickListener(v -> setGenreMode(false));
         btnGen.setOnClickListener(v -> setGenreMode(true));
+        btnCat.setOnFocusChangeListener((v, h) -> styleModeChips());
+        btnGen.setOnFocusChangeListener((v, h) -> styleModeChips());
         toggle.addView(btnCat); toggle.addView(btnGen);
         groupsHeader.addView(toggle);
-        btnYear = new Button(this); btnYear.setAllCaps(false); btnYear.setTextSize(14);
+        btnYear = new TextView(this);
+        btnYear.setTextSize(14); btnYear.setFocusable(true); btnYear.setClickable(true);
+        btnYear.setGravity(Gravity.CENTER); btnYear.setPadding(22, 14, 22, 14);
         btnYear.setOnClickListener(v -> openYearFilter());
-        LinearLayout.LayoutParams yp = new LinearLayout.LayoutParams(-1, -2); yp.topMargin = 8;
+        btnYear.setOnFocusChangeListener((v, h) -> styleYearChip());
+        LinearLayout.LayoutParams yp = new LinearLayout.LayoutParams(-1, -2); yp.topMargin = 12;
         groupsHeader.addView(btnYear, yp);
+        View divider = new View(this);
+        divider.setBackgroundColor(0x22FFFFFF);
+        LinearLayout.LayoutParams dp = new LinearLayout.LayoutParams(-1, 2); dp.topMargin = 12;
+        groupsHeader.addView(divider, dp);
         mid.addView(groupsHeader);
         groupsView = new RecyclerView(this);
         groupsView.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
@@ -517,22 +526,53 @@ public final class HomeActivity extends Activity {
         }));
     }
 
-    // ---- Modo Categorías/Géneros y filtro de año ----
-    private Button modeButton(String text) {
-        Button b = new Button(this);
-        b.setText(text); b.setAllCaps(false); b.setTextSize(14);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f); lp.rightMargin = 6;
-        b.setLayoutParams(lp);
-        return b;
+    // ---- Modo Categorías/Géneros y filtro de año (pastillas con estado claro) ----
+    private TextView modeChip(String text) {
+        TextView c = new TextView(this);
+        c.setText(text); c.setTextSize(15); c.setGravity(Gravity.CENTER);
+        c.setFocusable(true); c.setClickable(true);
+        c.setPadding(10, 16, 10, 16);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f); lp.rightMargin = 8;
+        c.setLayoutParams(lp);
+        return c;
+    }
+
+    /** Pastilla redondeada con relleno y borde. */
+    private static android.graphics.drawable.GradientDrawable pill(int fill, int stroke, int strokeW) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(fill); g.setCornerRadius(40f);
+        if (strokeW > 0) g.setStroke(strokeW, stroke);
+        return g;
     }
 
     private void updateModeButtons() {
         if (btnCat == null) return;
-        btnCat.setBackgroundColor(genreMode ? 0xFF1B2838 : 0xFF2F6BFF);
-        btnGen.setBackgroundColor(genreMode ? 0xFF2F6BFF : 0xFF1B2838);
-        btnCat.setTextColor(0xFFFFFFFF); btnGen.setTextColor(0xFFFFFFFF);
+        styleModeChips();
         btnYear.setVisibility(genreMode ? View.VISIBLE : View.GONE);
+        styleYearChip();
         updateYearButton();
+    }
+
+    private void styleModeChips() {
+        styleChip(btnCat, !genreMode);
+        styleChip(btnGen, genreMode);
+    }
+
+    private void styleChip(TextView c, boolean active) {
+        if (c == null) return;
+        boolean foc = c.hasFocus();
+        int fill = active ? 0xFFFFB545 : 0x1AFFFFFF;                 // activo: ámbar; inactivo: gris muy tenue
+        int stroke = foc ? 0xFFFFFFFF : (active ? 0xFFFFB545 : 0x33FFFFFF);
+        c.setBackground(pill(fill, stroke, foc ? 4 : 2));
+        c.setTextColor(active ? 0xFF161003 : (foc ? 0xFFFFFFFF : 0xFFC7D0DE));
+        c.setTypeface(null, active ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+    }
+
+    private void styleYearChip() {
+        if (btnYear == null) return;
+        boolean foc = btnYear.hasFocus();
+        btnYear.setBackground(pill(foc ? 0x332F6BFF : 0x14FFFFFF, foc ? 0xFF6FA0FF : 0x33FFFFFF, foc ? 4 : 2));
+        btnYear.setTextColor(foc ? 0xFFFFFFFF : 0xFFC7D0DE);
     }
 
     private void setGenreMode(boolean genres) {
