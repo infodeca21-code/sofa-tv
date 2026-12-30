@@ -70,7 +70,7 @@ final class Jellyfin {
     private static void add(List<Item> out, String host, String token, String userId,
                             String type, Item.Kind kind, String prefix) throws Exception {
         String u = host + "/Users/" + userId + "/Items?IncludeItemTypes=" + type
-                + "&Recursive=true&Fields=ProductionYear&SortBy=SortName&Limit=5000&api_key=" + token;
+                + "&Recursive=true&Fields=ProductionYear,CommunityRating&SortBy=SortName&Limit=5000&api_key=" + token;
         JSONArray a = new JSONObject(get(u, token)).optJSONArray("Items");
         if (a == null) return;
         for (int i = 0; i < a.length(); i++) {
@@ -79,9 +79,14 @@ final class Jellyfin {
             int year = it.optInt("ProductionYear", 0);
             String name = it.optString("Name") + (year > 0 ? " (" + year + ")" : "");
             String logo = host + "/Items/" + id + "/Images/Primary?maxHeight=480&api_key=" + token;
+            double rating = it.optDouble("CommunityRating", 0);
+            if (rating > 0) RATINGS.put(prefix + id, String.valueOf(rating));
             out.add(new Item(name, logo, GROUP, prefix + id, "", kind));
         }
     }
+
+    /** Valoración (texto, /10) por url de item Jellyfin, poblada al cargar el catálogo. */
+    static final java.util.Map<String, String> RATINGS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Episodios de una serie, agrupados por temporada; url = jf:play:&lt;id&gt;. */
     static List<Item> episodes(String host, String token, String userId, String seriesId) throws Exception {

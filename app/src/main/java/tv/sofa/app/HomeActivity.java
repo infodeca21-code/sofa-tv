@@ -42,6 +42,7 @@ public final class HomeActivity extends Activity {
     private boolean genreMode = true;        // por defecto, clasificar por GÉNERO
     private int yearFrom, yearTo;            // filtro de año (0,0 = todos); solo aplica en modo Géneros
     private int selectedGroupIndex;          // carpeta seleccionada (para conservarla al refrescar)
+    private Rail sectionsRail;               // barra de secciones (horizontal)
     // Continuar viendo en dos bloques
     private List<List<Item>> recBlocks;
     static boolean needsRebuild = false;   // lo pone Ajustes al conectar/quitar Jellyfin
@@ -74,50 +75,59 @@ public final class HomeActivity extends Activity {
         if (e.getAction() == KeyEvent.ACTION_DOWN && sectionsView != null) {
             int k = e.getKeyCode();
             View f = getCurrentFocus();
-            // Cabecera de carpetas (toggle Categorías/Géneros + filtro de año): navegación propia.
+            // 1) Cabecera de carpetas (toggle Categorías/Géneros + filtro de año).
             if (f != null && (f == btnCat || f == btnGen || f == btnYear)) {
+                if (k == KeyEvent.KEYCODE_DPAD_UP) { focus(sectionsView); return true; }
                 if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (f != btnYear && btnYear != null && btnYear.getVisibility() == View.VISIBLE) btnYear.requestFocus();
                     else focus(groupsView);
                     return true;
                 }
-                if (k == KeyEvent.KEYCODE_DPAD_UP) {
-                    if (f == btnYear) btnGen.requestFocus();
-                    else if (vpnBtn != null) vpnBtn.requestFocus();
-                    return true;
-                }
-                if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
-                    if (f == btnGen) btnCat.requestFocus();
-                    else if (f == btnCat) focus(sectionsView);
-                    return true;
-                }
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (f == btnGen) btnCat.requestFocus(); return true; }
                 if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     if (f == btnCat) btnGen.requestFocus();
-                    else if (f == btnGen && gridView.getAdapter() != null && gridView.getAdapter().getItemCount() > 0) focus(gridView);
+                    else if (f == btnGen && gridHasItems()) focus(gridView);
                     return true;
                 }
+                return true;
             }
+            // 2) Barra de secciones (horizontal, arriba).
+            if (in(sectionsView, f)) {
+                int count = sectionsView.getAdapter() == null ? 0 : sectionsView.getAdapter().getItemCount();
+                int pos = adapterPos(sectionsView, f);
+                if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (pos > 0) moveFocus(sectionsView, pos - 1); return true; }
+                if (k == KeyEvent.KEYCODE_DPAD_RIGHT) { if (pos != RecyclerView.NO_POSITION && pos + 1 < count) moveFocus(sectionsView, pos + 1); return true; }
+                if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (pos != RecyclerView.NO_POSITION && pos < SECTION_LABELS.size()
+                            && !SECTION_LABELS.get(pos).equals(getString(R.string.search))) {
+                        if (sectionsRail != null) sectionsRail.setSelected(pos);
+                        onSection(pos);
+                        View hb = headerTop();
+                        if (hb != null) hb.requestFocus(); else focus(groupsView);
+                    }
+                    return true;
+                }
+                if (k == KeyEvent.KEYCODE_DPAD_UP) { if (vpnBtn != null) vpnBtn.requestFocus(); return true; }
+                return true;
+            }
+            // 3) Carpetas (izquierda) y rejilla (derecha).
             if (k == KeyEvent.KEYCODE_DPAD_LEFT) {
                 if (in(gridView, f)) {
                     Integer col = gridColumn(f);
                     if (col == null || col == 0) { focus(groupsView); return true; }
                 } else if (in(groupsView, f)) {
-                    focus(sectionsView); return true;
-                } else if (in(sectionsView, f)) {
-                    return true;   // borde izquierdo: no salir de la app
+                    return true;   // tope izquierdo
                 }
             } else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                if (in(sectionsView, f)) { focus(groupsView); return true; }
-                else if (in(groupsView, f) && gridView.getAdapter() != null && gridView.getAdapter().getItemCount() > 0) {
+                if (in(groupsView, f) && gridHasItems()) {
                     focus(gridView); return true;
                 } else if (in(gridView, f) && gridView.getAdapter() != null) {
                     int pos = adapterPos(gridView, f), count = gridView.getAdapter().getItemCount();
-                    if (pos != RecyclerView.NO_POSITION && (pos + 1 >= count || (pos + 1) % 4 == 0)) return true;   // borde derecho: no salir
+                    if (pos != RecyclerView.NO_POSITION && (pos + 1 >= count || (pos + 1) % 4 == 0)) return true;
                 }
             } else if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
-                RecyclerView pane = in(gridView, f) ? gridView : in(groupsView, f) ? groupsView : in(sectionsView, f) ? sectionsView : null;
+                RecyclerView pane = in(gridView, f) ? gridView : in(groupsView, f) ? groupsView : null;
                 if (pane != null) {
-                    // Estando en una columna, arriba/abajo SIEMPRE se gestionan aquí: nunca se sale.
                     if (pane.getAdapter() == null || pane.getAdapter().getItemCount() == 0) return true;
                     int span = pane == gridView ? 4 : 1;
                     int count = pane.getAdapter().getItemCount();
@@ -127,8 +137,7 @@ public final class HomeActivity extends Activity {
                         int t = pos - span;
                         if (t < 0) {
                             View hb = pane == groupsView ? headerTop() : null;
-                            if (hb != null) hb.requestFocus();
-                            else if (vpnBtn != null) vpnBtn.requestFocus();
+                            if (hb != null) hb.requestFocus(); else focus(sectionsView);
                         } else moveFocus(pane, t);
                     } else {
                         int t = pos + span;
@@ -282,10 +291,17 @@ public final class HomeActivity extends Activity {
         top.addView(settingsBtn);
         root.addView(top);
 
-        // Cuerpo en tres columnas
+        // Barra de secciones HORIZONTAL (pestañas) justo bajo la barra superior.
+        sectionsView = new RecyclerView(this);
+        sectionsView.setBackgroundColor(0xFF0A0F18);
+        sectionsView.setPadding(26, 4, 26, 10);
+        sectionsView.setClipToPadding(false);
+        sectionsView.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+        root.addView(sectionsView);
+
+        // Cuerpo: carpetas (izquierda) + rejilla (derecha).
         LinearLayout body = new LinearLayout(this);
         body.setLayoutParams(new LinearLayout.LayoutParams(-1, 0, 1f));
-        sectionsView = column(body, 270, 0xFF080B12);
         // Columna central: cabecera (toggle Categorías/Géneros + año) sobre la lista de carpetas.
         LinearLayout mid = new LinearLayout(this);
         mid.setOrientation(LinearLayout.VERTICAL);
@@ -343,7 +359,7 @@ public final class HomeActivity extends Activity {
         root.addView(status);
         setContentView(root);
 
-        sectionsView.setLayoutManager(new LinearLayoutManager(this));
+        sectionsView.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
         groupsView.setLayoutManager(new LinearLayoutManager(this));
     }
 
@@ -426,12 +442,14 @@ public final class HomeActivity extends Activity {
 
         List<String> display = new ArrayList<>();
         for (String l : SECTION_LABELS) display.add(sectionIcon(l) + "  " + l);
-        Rail rail = new Rail(display, false, this::onSection);
-        sectionsView.setAdapter(rail);
+        sectionsRail = new Rail(display, false, true, this::onSection);
+        sectionsView.setAdapter(sectionsRail);
         int start = 0;
         for (int i = 0; i < SECTIONS.size(); i++) if (SECTIONS.get(i) != null) { start = i; break; }
-        rail.setSelected(start);
+        sectionsRail.setSelected(start);
         onSection(start);
+        final int s = start;
+        sectionsView.post(() -> { try { moveFocus(sectionsView, s); } catch (Throwable ignored) {} });
     }
 
     private String sectionIcon(String label) {
@@ -467,8 +485,10 @@ public final class HomeActivity extends Activity {
         section = part;
         posterGrid = part == Catalog.Part.MOVIES || part == Catalog.Part.SERIES;
         if (groupsHeader != null) groupsHeader.setVisibility(posterGrid ? View.VISIBLE : View.GONE);
-        rebuildGroups(true);
+        rebuildGroups(false);
     }
+
+    private boolean gridHasItems() { return gridView.getAdapter() != null && gridView.getAdapter().getItemCount() > 0; }
 
     private void rebuildGroups(boolean jump) { rebuildGroups(jump, false); }
 

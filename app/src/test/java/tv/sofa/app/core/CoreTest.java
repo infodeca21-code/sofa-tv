@@ -179,9 +179,9 @@ public class CoreTest {
         cat.put("ES - PELÍCULAS TERROR", java.util.Arrays.asList(movieY("a", 2020), movieY("b", 2026)));
         cat.put("ES - COMEDIA ESPAÑOLA", java.util.Arrays.asList(movieY("c", 2026)));
         java.util.Map<String, java.util.List<Item>> g = Genres.byGenre(cat);
-        // Españolas antes que géneros; SIN carpetas de año
-        assertEquals("[Españolas, Terror, Comedia]", g.keySet().toString());
-        assertEquals(1, g.get("Españolas").size());   // la comedia española
+        // Clasificación por género, SIN carpetas de año ni "Españolas"
+        assertEquals("[Terror, Comedia]", g.keySet().toString());
+        assertEquals(1, g.get("Comedia").size());
         assertEquals(2, g.get("Terror").size());
 
         // Filtro por año (del título)

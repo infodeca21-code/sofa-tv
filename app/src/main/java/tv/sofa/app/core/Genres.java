@@ -89,18 +89,15 @@ public final class Genres {
         Map<String, Set<String>> seen = new LinkedHashMap<>();
         for (Map.Entry<String, List<Item>> e : byCategory.entrySet()) {
             String catGenre = of(e.getKey());
-            boolean spanish = isSpanish(e.getKey());
             for (Item it : e.getValue()) {
                 if (it.url == null) continue;
                 String known = src == null ? null : src.genreOf(it);
                 String genre = known != null && !known.isEmpty() ? known : catGenre;
                 addTo(acc, seen, genre, it);
-                if (spanish) addTo(acc, seen, ESP, it);
             }
         }
         Map<String, List<Item>> out = new LinkedHashMap<>();
         if (acc.containsKey(MI)) out.put(MI, acc.get(MI));
-        if (acc.containsKey(ESP)) out.put(ESP, acc.get(ESP));
         for (String[] r : RULES) if (acc.containsKey(r[0])) out.put(r[0], acc.get(r[0]));
         if (acc.containsKey(OTRAS)) out.put(OTRAS, acc.get(OTRAS));
         return out;

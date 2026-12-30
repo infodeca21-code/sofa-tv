@@ -18,11 +18,16 @@ final class Rail extends RecyclerView.Adapter<Rail.VH> {
     private final List<String> labels;
     private final OnChoose onChoose;
     private final boolean selectOnFocus;
+    private final boolean horizontal;
     private int selected = 0;
     private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
 
     Rail(List<String> labels, boolean selectOnFocus, OnChoose onChoose) {
-        this.labels = labels; this.selectOnFocus = selectOnFocus; this.onChoose = onChoose;
+        this(labels, selectOnFocus, false, onChoose);
+    }
+
+    Rail(List<String> labels, boolean selectOnFocus, boolean horizontal, OnChoose onChoose) {
+        this.labels = labels; this.selectOnFocus = selectOnFocus; this.horizontal = horizontal; this.onChoose = onChoose;
     }
 
     void setSelected(int i) {
@@ -38,11 +43,20 @@ final class Rail extends RecyclerView.Adapter<Rail.VH> {
 
     @NonNull @Override public VH onCreateViewHolder(@NonNull ViewGroup parent, int type) {
         TextView t = new TextView(parent.getContext());
-        RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(10, 3, 10, 3);
-        t.setLayoutParams(lp);
-        t.setPadding(28, 22, 28, 22);
-        t.setTextSize(17); t.setGravity(Gravity.CENTER_VERTICAL);
+        RecyclerView.LayoutParams lp;
+        if (horizontal) {
+            lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(8, 2, 8, 2);
+            t.setLayoutParams(lp);
+            t.setPadding(40, 18, 40, 18);
+            t.setTextSize(17); t.setGravity(Gravity.CENTER);
+        } else {
+            lp = new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(10, 3, 10, 3);
+            t.setLayoutParams(lp);
+            t.setPadding(28, 22, 28, 22);
+            t.setTextSize(17); t.setGravity(Gravity.CENTER_VERTICAL);
+        }
         t.setFocusable(true); t.setFocusableInTouchMode(true);
         return new VH(t);
     }

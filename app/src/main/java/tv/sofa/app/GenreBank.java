@@ -58,8 +58,11 @@ final class GenreBank {
         String v = map.get(id); return v == null || v.isEmpty() ? null : v;
     }
 
-    /** Rating (texto) ya conocido de un item, o null. */
-    String ratingOf(Item it) { String id = idOf(it); return id == null ? null : ratings.get(id); }
+    /** Rating (texto) ya conocido de un item, o null. Jellyfin lo trae en bloque al cargar el catálogo. */
+    String ratingOf(Item it) {
+        if (it != null && it.url != null && it.url.startsWith("jf:")) return Jellyfin.RATINGS.get(it.url);
+        String id = idOf(it); return id == null ? null : ratings.get(id);
+    }
 
     private void load() {
         if (!file.exists()) return;
