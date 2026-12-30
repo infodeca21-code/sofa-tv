@@ -88,7 +88,7 @@ public final class HomeActivity extends Activity {
                 if (k == KeyEvent.KEYCODE_DPAD_UP) focus(sectionsView);
                 else if (k == KeyEvent.KEYCODE_DPAD_DOWN) {
                     if (f != btnYear && btnYear != null && btnYear.getVisibility() == View.VISIBLE) btnYear.requestFocus();
-                    else focus(groupsView);
+                    else enterGroups();
                 } else if (k == KeyEvent.KEYCODE_DPAD_LEFT) { if (f == btnGen) btnCat.requestFocus(); }
                 else if (k == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     if (f == btnCat) btnGen.requestFocus();
@@ -108,7 +108,7 @@ public final class HomeActivity extends Activity {
                         if (sectionsRail != null) sectionsRail.setSelected(pos);
                         onSection(pos);
                         View hb = headerTop();
-                        if (hb != null) hb.requestFocus(); else focus(groupsView);
+                        if (hb != null) hb.requestFocus(); else enterGroups();
                     }
                 } else if (k == KeyEvent.KEYCODE_DPAD_UP) { if (vpnBtn != null) vpnBtn.requestFocus(); }
                 return true;
@@ -149,6 +149,13 @@ public final class HomeActivity extends Activity {
                 }
                 return true;
             }
+            // RED DE SEGURIDAD: cualquier flecha cuyo foco NO esté en la barra superior (VPN/Ajustes)
+            // se gestiona aquí y nunca se escapa. Solo VPN/Ajustes usan el foco por defecto.
+            if (arrow && f != vpnBtn && f != settingsBtn) {
+                if (k == KeyEvent.KEYCODE_DPAD_UP) { if (vpnBtn != null) vpnBtn.requestFocus(); return true; }
+                if (!tryFocus(groupsView) && !tryFocus(gridView)) tryFocus(sectionsView);
+                return true;
+            }
             // Foco en la barra superior (VPN/Ajustes/logo): foco por defecto.
         }
         } catch (Throwable t) { if (app != null) app.logError("nav", t); return true; }
@@ -172,6 +179,14 @@ public final class HomeActivity extends Activity {
     }
 
     private void focus(RecyclerView rv) { tryFocus(rv); }
+
+    /** Entra en la lista de carpetas, reintentando tras el dibujado (evita perder el foco en directo/deportes). */
+    private void enterGroups() {
+        if (tryFocus(groupsView)) return;
+        groupsView.post(() -> {
+            if (!tryFocus(groupsView)) groupsView.postDelayed(() -> tryFocus(groupsView), 150);
+        });
+    }
 
     /** Intenta enfocar la lista; devuelve true si lo consiguió. */
     private boolean tryFocus(RecyclerView rv) {
@@ -581,8 +596,10 @@ public final class HomeActivity extends Activity {
         final String listUrl = app.store.listUrl(slot == null ? Slot.NORMAL : slot);
         if (!tv.sofa.app.core.XtreamApi.looksXtream(listUrl)) return;
         genreBank.enrich(listUrl, app.store.user(), app.store.pass(), items, () -> runOnUiThread(() -> {
-            // Refresca SOLO al terminar la clasificación, conservando la selección (no molesta al navegar).
-            if (!genreBank.running() && posterGrid && genreMode) rebuildGroups(false, true);
+            // Refresca SOLO al terminar y SOLO si el usuario no está navegando por carpetas/rejilla
+            // (reconstruir la lista con el foco dentro lo perdería y la flecha se escaparía a VPN).
+            if (!genreBank.running() && posterGrid && genreMode
+                    && !groupsView.hasFocus() && !gridView.hasFocus()) rebuildGroups(false, true);
         }));
     }
 
