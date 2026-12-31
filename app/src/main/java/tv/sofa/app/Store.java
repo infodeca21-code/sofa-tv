@@ -218,6 +218,19 @@ public final class Store {
         p.edit().remove("jf_host").remove("jf_user").remove("jf_token").remove("jf_uid").apply();
     }
 
+    // --- Vistos (marcar como visto) ---
+    public boolean isWatched(String url) {
+        if (url == null) return false;
+        return new java.util.HashSet<>(p.getStringSet("watched", new java.util.HashSet<>())).contains(url);
+    }
+    public void setWatched(String url, boolean on) {
+        if (url == null || url.isEmpty()) return;
+        java.util.Set<String> s = new java.util.HashSet<>(p.getStringSet("watched", new java.util.HashSet<>()));
+        if (on) s.add(url); else s.remove(url);
+        p.edit().putStringSet("watched", s).apply();
+        if (on) clearPosition(url);   // al marcar visto, deja de estar «a medias»
+    }
+
     // --- Favoritos ---
     public Favorites favorites() { return Favorites.fromJson(p.getString("favs", "[]")); }
     public void saveFavorites(Favorites f) { p.edit().putString("favs", f.toJson()).apply(); }

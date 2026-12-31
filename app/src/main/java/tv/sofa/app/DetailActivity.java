@@ -11,6 +11,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -20,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import tv.sofa.app.core.Favorites;
 import tv.sofa.app.core.Item;
 import tv.sofa.app.core.XtreamApi;
 import tv.sofa.app.core.Xtream;
@@ -33,12 +35,14 @@ public final class DetailActivity extends Activity {
     private TextView meta, plot;
     private RecyclerView seasonsView, episodesGrid;
     private String seriesUrl;   // URL/clave estable de la serie (para el % en «Continuar viendo»)
+    private String itemTitle, itemLogo, itemUrl;
+    private Item.Kind itemKind;
 
     @Override public boolean dispatchKeyEvent(KeyEvent e) {
         if (e.getAction() == KeyEvent.ACTION_DOWN && seasonsView != null && episodesGrid != null) {
             View f = getCurrentFocus();
             int k = e.getKeyCode();
-            if (k == KeyEvent.KEYCODE_DPAD_LEFT && in(episodesGrid, f) && col3(f) == 0) { req(seasonsView); return true; }
+            if (k == KeyEvent.KEYCODE_DPAD_LEFT && in(episodesGrid, f)) { req(seasonsView); return true; }
             if (k == KeyEvent.KEYCODE_DPAD_RIGHT && in(seasonsView, f)) { req(episodesGrid); return true; }
         }
         return super.dispatchKeyEvent(e);
@@ -69,6 +73,7 @@ public final class DetailActivity extends Activity {
         String title = getIntent().getStringExtra(TITLE);
         String logo = getIntent().getStringExtra(LOGO);
         Item.Kind kind = Item.Kind.valueOf(getIntent().getStringExtra(KIND));
+        itemUrl = url; itemTitle = title; itemLogo = logo; itemKind = kind;
 
         ScrollView sv = new ScrollView(this);
         sv.setBackgroundColor(0xFF0E131C);
@@ -92,12 +97,17 @@ public final class DetailActivity extends Activity {
         meta = new TextView(this); meta.setTextColor(0xFFFFB545); meta.setTextSize(16); meta.setPadding(0, 10, 0, 10);
         plot = new TextView(this); plot.setTextColor(0xFFC8D0DE); plot.setTextSize(17);
         plot.setText(getString(R.string.loading));
-        Button play = new Button(this); play.setAllCaps(false);
         info.addView(t); info.addView(meta); info.addView(plot);
+
+        // Fila de acciones (pastillas)
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ap = new LinearLayout.LayoutParams(-2, -2); ap.topMargin = 26;
+        info.addView(actions, ap);
 
         final boolean jelly = url != null && url.startsWith("jf:");
         if (kind == Item.Kind.MOVIE) {
-            play.setText("▶  Reproducir");
+            TextView play = pill("▶  Reproducir", true);
             if (jelly) {
                 final String id = url.substring("jf:movie:".length());
                 play.setOnClickListener(v -> launchJellyfin(id, title));
@@ -105,16 +115,17 @@ public final class DetailActivity extends Activity {
                 final String streamUrl = url;
                 play.setOnClickListener(v -> startActivity(new Intent(this, PlayerActivity.class)
                         .putExtra(PlayerActivity.URL, streamUrl).putExtra(PlayerActivity.TITLE, title)
-                        .putExtra(PlayerActivity.RESUMABLE, true)));
+                        .putExtra(PlayerActivity.RESUMABLE, true).putExtra(PlayerActivity.POS_KEY, streamUrl)));
             }
-            LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(-2, -2); pp.topMargin = 20;
-            info.addView(play, pp);
+            actions.addView(play);
+            addFavWatch(actions);
             play.requestFocus();
             if (jelly) { meta.setText("Mi biblioteca"); plot.setText(""); }
             else loadMovie(url);
         } else {
             plot.setText("Elige un episodio:");
             meta.setText("Serie");
+            addFavWatch(actions);
         }
         head.addView(info, grow);
         root.addView(head);
@@ -157,7 +168,131 @@ public final class DetailActivity extends Activity {
 
     private void setEpisodes(java.util.List<Item> eps) {
         currentEpisodes = eps;
-        episodesGrid.setAdapter(new Cards(eps, this::playEpisode));
+        episodesGrid.setLayoutManager(new androidx.recyclerview.widget.LinearLayoutManager(this));
+        episodesGrid.setItemAnimator(null);
+        episodesGrid.setAdapter(new EpisodeAdapter(eps));
+    }
+
+    private static String mmss(long ms) {
+        long s = ms / 1000, m = s / 60; s %= 60;
+        return String.format(java.util.Locale.US, "%d:%02d", m, s);
+    }
+
+    private void styleRow(LinearLayout box, boolean focused) {
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(focused ? 0x33FFB545 : 0xFF13203A);
+        g.setCornerRadius(18f);
+        g.setStroke(focused ? 3 : 0, 0xFFFFB545);
+        box.setBackground(g);
+    }
+
+    private final class EpisodeAdapter extends RecyclerView.Adapter<EpisodeVH> {
+        private final java.util.List<Item> eps;
+        EpisodeAdapter(java.util.List<Item> eps) { this.eps = eps; }
+
+        @Override public EpisodeVH onCreateViewHolder(android.view.ViewGroup parent, int vt) {
+            LinearLayout box = new LinearLayout(DetailActivity.this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            RecyclerView.LayoutParams lp = new RecyclerView.LayoutParams(-1, -2);
+            lp.setMargins(0, 6, 0, 6); box.setLayoutParams(lp);
+            box.setPadding(30, 22, 30, 18);
+            box.setFocusable(true); box.setClickable(true);
+            LinearLayout top = new LinearLayout(DetailActivity.this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            TextView name = new TextView(DetailActivity.this);
+            name.setTextColor(0xFFEAF0F7); name.setTextSize(17);
+            name.setMaxLines(1); name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            top.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+            TextView time = new TextView(DetailActivity.this);
+            time.setTextColor(0xFF7FE3C7); time.setTextSize(15);
+            top.addView(time);
+            box.addView(top);
+            ProgressBar bar = new ProgressBar(DetailActivity.this, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(100);
+            bar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFF2BD6A6));
+            LinearLayout.LayoutParams bp = new LinearLayout.LayoutParams(-1, (int) (6));
+            bp.topMargin = 12; box.addView(bar, bp);
+            return new EpisodeVH(box, name, time, bar);
+        }
+
+        @Override public void onBindViewHolder(EpisodeVH h, int pos) {
+            final Item it = eps.get(pos);
+            h.name.setText(it.name);
+            App app = App.get(DetailActivity.this);
+            int pct = app.store.getPercent(it.url);
+            long p = app.store.getPosition(it.url);
+            boolean seen = app.store.isWatched(it.url);
+            if (pct > 0) { h.bar.setVisibility(View.VISIBLE); h.bar.setProgress(pct); }
+            else h.bar.setVisibility(View.GONE);
+            h.time.setText(seen ? "✓ Vista" : (p > 0 ? "▶ " + mmss(p) : ""));
+            styleRow((LinearLayout) h.itemView, h.itemView.hasFocus());
+            h.itemView.setOnFocusChangeListener((v, f) -> styleRow((LinearLayout) v, f));
+            h.itemView.setOnClickListener(v -> playEpisode(it));
+        }
+
+        @Override public int getItemCount() { return eps.size(); }
+    }
+
+    private static final class EpisodeVH extends RecyclerView.ViewHolder {
+        final TextView name, time; final ProgressBar bar;
+        EpisodeVH(View v, TextView name, TextView time, ProgressBar bar) { super(v); this.name = name; this.time = time; this.bar = bar; }
+    }
+
+    // ---- Pastillas de acción (Favorito / Marcar vista) ----
+    private TextView pill(String text, boolean primary) {
+        TextView c = new TextView(this);
+        c.setText(text); c.setTextSize(16); c.setGravity(Gravity.CENTER);
+        c.setFocusable(true); c.setClickable(true);
+        c.setPadding(34, 20, 34, 20);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2); lp.rightMargin = 14;
+        c.setLayoutParams(lp);
+        stylePill(c, primary, false);
+        c.setOnFocusChangeListener((v, h) -> stylePill(c, primary, h));
+        return c;
+    }
+
+    private void stylePill(TextView c, boolean primary, boolean focused) {
+        int fill = focused ? 0xFFFFB545 : (primary ? 0x33FFB545 : 0x1AFFFFFF);
+        int stroke = focused ? 0xFFFFFFFF : (primary ? 0xFFFFB545 : 0x33FFFFFF);
+        android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
+        g.setColor(fill); g.setCornerRadius(46f); g.setStroke(focused ? 4 : 2, stroke);
+        c.setBackground(g);
+        c.setTextColor(focused ? 0xFF161003 : 0xFFEAF0F7);
+        c.setTypeface(null, primary || focused ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+    }
+
+    private void addFavWatch(LinearLayout row) {
+        final App app = App.get(this);
+        final TextView bFav = pill(isFav() ? "★  Favorito" : "☆  Favorito", false);
+        bFav.setOnClickListener(v -> bFav.setText(toggleFav() ? "★  Favorito" : "☆  Favorito"));
+        row.addView(bFav);
+        final TextView bSeen = pill(app.store.isWatched(itemUrl) ? "✓  Vista" : "Marcar vista", false);
+        bSeen.setOnClickListener(v -> {
+            boolean now = !app.store.isWatched(itemUrl);
+            app.store.setWatched(itemUrl, now);
+            bSeen.setText(now ? "✓  Vista" : "Marcar vista");
+        });
+        row.addView(bSeen);
+    }
+
+    private boolean isFav() {
+        for (Favorites.Folder fol : App.get(this).store.favorites().folders)
+            for (Favorites.Fav f : fol.favs) if (f.name.equals(itemTitle)) return true;
+        return false;
+    }
+
+    /** Alterna favorito; devuelve true si queda marcado como favorito. */
+    private boolean toggleFav() {
+        App app = App.get(this);
+        Favorites favs = app.store.favorites();
+        boolean removed = false;
+        for (Favorites.Folder fol : favs.folders) {
+            java.util.Iterator<Favorites.Fav> it = fol.favs.iterator();
+            while (it.hasNext()) if (it.next().name.equals(itemTitle)) { it.remove(); removed = true; }
+        }
+        if (!removed) favs.add(favs.folder("Favoritos"), new Item(itemTitle, itemLogo, "", itemUrl, "", itemKind));
+        app.store.saveFavorites(favs);
+        return !removed;
     }
 
     private void playEpisode(Item it) {
